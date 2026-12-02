@@ -57,7 +57,8 @@ export class AIServiceClient {
   }
 
   private get baseUrl(): string {
-    return this.customBaseUrl || process.env.AI_SERVICE_URL || env.aiServiceUrl;
+    const raw = this.customBaseUrl || process.env.AI_SERVICE_URL || env.aiServiceUrl;
+    return raw.startsWith('http://') || raw.startsWith('https://') ? raw : `http://${raw}`;
   }
 
   setBaseUrl(url?: string) {

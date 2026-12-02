@@ -27,4 +27,4 @@ services:
           name: aura-ai-service
           property: hostport
       - key: DATABASE_URL
-        value: "file:./aura.db?connection_limit=1&socket_timeout=30"
+        value: "file:/app/data/aura.db?connection_limit=1&socket_timeout=30"
