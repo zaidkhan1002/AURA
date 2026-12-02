@@ -1,0 +1,494 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 1. User
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("CITIZEN") // CITIZEN | OPERATOR | DISPATCHER | FIELD_RESPONDER | ADMIN
+  status       String   @default("ACTIVE")  // ACTIVE | SUSPENDED
+  source       String   @default("SYSTEM")
+  phone        String?
+  unitCode     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  createdIncidents   Incident[]           @relation("IncidentCreator")
+  verifiedIncidents  Incident[]           @relation("IncidentVerifier")
+  reports            IncidentReport[]
+  attachments        IncidentAttachment[]
+  reviewedRelations  IncidentRelation[]   @relation("RelationReviewer")
+  updatedRoads       RoadSegment[]        @relation("RoadUpdater")
+  assignedResources  Resource[]           @relation("ResourceTeamUser")
+  responderTasks     Assignment[]         @relation("AssignmentResponder")
+  approvedTasks      Assignment[]         @relation("AssignmentApprover")
+  notifications      Notification[]
+  statusChanges      StatusHistory[]
+  simulations        SimulationScenario[]
+  syncRecords        SyncRecord[]
+  auditLogs          AuditLog[]
+}
+
+// 2. Incident (Canonical operational entity)
+model Incident {
+  id           String    @id @default(uuid())
+  trackingCode String    @unique
+  title        String
+  category     String    // FLOOD | FIRE | ROAD_COLLAPSE | POWER_OUTAGE | MEDICAL | LANDSLIDE | OTHER
+  description  String
+  severity     String    @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  status       String    @default("SUBMITTED") // SUBMITTED | UNDER_VERIFICATION | VERIFIED | ASSIGNED | IN_PROGRESS | RESOLVED | REJECTED | REOPENED
+  latitude     Float
+  longitude    Float
+  address      String?
+  source       String    @default("CITIZEN_APP")
+  createdById  String
+  verifiedById String?
+  verifiedAt   DateTime?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  createdBy       User                 @relation("IncidentCreator", fields: [createdById], references: [id])
+  verifiedBy      User?                @relation("IncidentVerifier", fields: [verifiedById], references: [id])
+  reports         IncidentReport[]
+  attachments     IncidentAttachment[]
+  analyses        IncidentAnalysis[]
+  sourceRelations IncidentRelation[]   @relation("SourceIncidentRelation")
+  targetRelations IncidentRelation[]   @relation("TargetIncidentRelation")
+  assignments     Assignment[]
+  riskAssessments RiskAssessment[]
+  notifications   Notification[]
+  statusHistory   StatusHistory[]
+  auditLogs       AuditLog[]
+
+  @@index([status])
+  @@index([category])
+  @@index([createdById])
+}
+
+// 3. IncidentReport (Immutable user-submitted report)
+model IncidentReport {
+  id             String   @id @default(uuid())
+  incidentId     String
+  reporterId     String
+  rawCategory    String
+  rawDescription String
+  rawSeverity    String
+  latitude       Float
+  longitude      Float
+  address        String?
+  reportedAt     DateTime @default(now())
+  status         String   @default("RECEIVED") // RECEIVED | FLAGGED | ACCEPTED
+  source         String   @default("CITIZEN_APP")
+  clientLocalId  String?
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  incident    Incident             @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  reporter    User                 @relation(fields: [reporterId], references: [id])
+  attachments IncidentAttachment[]
+
+  @@index([incidentId])
+  @@index([reporterId])
+}
+
+// 4. IncidentAttachment
+model IncidentAttachment {
+  id           String   @id @default(uuid())
+  incidentId   String
+  reportId     String?
+  uploadedById String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storagePath  String
+  checksum     String?
+  status       String   @default("STORED") // STORED | QUARANTINED | DELETED
+  source       String   @default("CITIZEN_APP")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  incident   Incident        @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  report     IncidentReport? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  uploadedBy User            @relation(fields: [uploadedById], references: [id])
+
+  @@index([incidentId])
+}
+
+// 5. IncidentAnalysis (AI-generated interpretation, separated from user report)
+model IncidentAnalysis {
+  id                     String   @id @default(uuid())
+  incidentId             String
+  predictedCategory      String
+  predictedSeverity      String
+  confidence             Float
+  needsHumanVerification Boolean  @default(true)
+  extractedEntitiesJson  String   @default("{}")
+  summary                String
+  modelVersion           String
+  status                 String   @default("COMPLETED") // PENDING | COMPLETED | FAILED | AI_UNAVAILABLE
+  source                 String   @default("PYTHON_AI_SERVICE")
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId])
+}
+
+// 6. IncidentRelation (Duplicate & related incident links)
+model IncidentRelation {
+  id               String   @id @default(uuid())
+  sourceIncidentId String
+  targetIncidentId String
+  relationType     String   // POTENTIAL_DUPLICATE | CONFIRMED_DUPLICATE | RELATED_CASCADE | RELATED_PROXIMITY
+  similarityScore  Float
+  reason           String
+  reviewStatus     String   @default("PENDING_REVIEW") // PENDING_REVIEW | CONFIRMED | REJECTED
+  status           String   @default("ACTIVE")
+  source           String   @default("AI_DUPLICATE_DETECTOR")
+  reviewedById     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  sourceIncident Incident @relation("SourceIncidentRelation", fields: [sourceIncidentId], references: [id], onDelete: Cascade)
+  targetIncident Incident @relation("TargetIncidentRelation", fields: [targetIncidentId], references: [id], onDelete: Cascade)
+  reviewedBy     User?    @relation("RelationReviewer", fields: [reviewedById], references: [id])
+
+  @@unique([sourceIncidentId, targetIncidentId, relationType])
+  @@index([sourceIncidentId])
+  @@index([targetIncidentId])
+}
+
+// 7. RoadSegment (Road network edge between named intersections)
+model RoadSegment {
+  id                String   @id @default(uuid())
+  code              String   @unique
+  name              String
+  fromNodeCode      String
+  toNodeCode        String
+  fromLat           Float
+  fromLng           Float
+  toLat             Float
+  toLng             Float
+  distanceKm        Float
+  baseTravelMinutes Float
+  trafficFactor     Float    @default(1.0)
+  condition         String   @default("GOOD")     // GOOD | FLOODED | DAMAGED | OBSTRUCTED
+  accessibility     String   @default("FULL")     // FULL | RESTRICTED | EMERGENCY_ONLY | BLOCKED
+  closureStatus     String   @default("OPEN")     // OPEN | PARTIAL | CLOSED
+  status            String   @default("ACTIVE")
+  source            String   @default("ROAD_NETWORK_REGISTRY")
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  updatedBy User? @relation("RoadUpdater", fields: [updatedById], references: [id])
+
+  @@index([closureStatus])
+  @@index([fromNodeCode, toNodeCode])
+}
+
+// 8. Facility (Hospitals, shelters, civic hubs, critical infrastructure)
+model Facility {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  name         String
+  facilityType String   // HOSPITAL | SHELTER | CIVIC_SERVICE | INFRASTRUCTURE | DEPOT
+  latitude     Float
+  longitude    Float
+  nearestNode  String
+  capacity     Int      @default(100)
+  status       String   @default("OPERATIONAL") // OPERATIONAL | DEGRADED | INACCESSIBLE | OFFLINE
+  source       String   @default("FACILITY_REGISTRY")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  resources Resource[]
+}
+
+// 9. Resource (Emergency response units & equipment)
+model Resource {
+  id                 String   @id @default(uuid())
+  code               String   @unique
+  name               String
+  resourceType       String   // RESCUE_BOAT | AMBULANCE | FIRE_ENGINE | UTILITY_CREW | PATROL_UNIT | HEAVY_EQUIPMENT
+  capabilitiesJson   String   @default("[]")
+  status             String   @default("AVAILABLE") // AVAILABLE | RESERVED | DISPATCHED | OFFLINE
+  latitude           Float
+  longitude          Float
+  nearestNode        String
+  facilityId         String?
+  assignedTeamUserId String?
+  source             String   @default("RESOURCE_REGISTRY")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  facility         Facility?    @relation(fields: [facilityId], references: [id])
+  assignedTeamUser User?        @relation("ResourceTeamUser", fields: [assignedTeamUserId], references: [id])
+  assignments      Assignment[]
+
+  @@index([status])
+}
+
+// 10. Assignment (Resource allocation & field dispatch)
+model Assignment {
+  id                      String   @id @default(uuid())
+  incidentId              String
+  resourceId              String
+  responderId             String?
+  approvedById            String?
+  routeCalculationId      String?
+  status                  String   @default("RECOMMENDED") // RECOMMENDED | APPROVED | REJECTED | ACCEPTED | EN_ROUTE | ON_SITE | COMPLETED | CANCELLED
+  priorityScore           Float    @default(0.0)
+  estimatedArrivalMinutes Float?
+  notes                   String?
+  source                  String   @default("ALLOCATION_ENGINE")
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  incident         Incident           @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  resource         Resource           @relation(fields: [resourceId], references: [id])
+  responder        User?              @relation("AssignmentResponder", fields: [responderId], references: [id])
+  approvedBy       User?              @relation("AssignmentApprover", fields: [approvedById], references: [id])
+  routeCalculation RouteCalculation?  @relation("PrimaryAssignmentRoute", fields: [routeCalculationId], references: [id])
+  routeHistory     RouteCalculation[] @relation("AssignmentRouteHistory")
+
+  @@index([incidentId])
+  @@index([status])
+  @@index([responderId])
+}
+
+// 11. EventGraphNode (Central intelligence graph vertex)
+model EventGraphNode {
+  id           String   @id @default(uuid())
+  nodeKey      String   @unique
+  nodeType     String   // INCIDENT | ROAD | HOSPITAL | SHELTER | RESOURCE | INFRASTRUCTURE | CIVIC_SERVICE
+  entityId     String
+  label        String
+  status       String   @default("ACTIVE")
+  metadataJson String   @default("{}")
+  source       String   @default("EVENT_GRAPH_ENGINE")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  outgoingEdges   EventGraphEdge[] @relation("EdgeFromNode")
+  incomingEdges   EventGraphEdge[] @relation("EdgeToNode")
+  riskAssessments RiskAssessment[]
+
+  @@index([nodeType, entityId])
+}
+
+// 12. EventGraphEdge (Central intelligence graph edge)
+model EventGraphEdge {
+  id         String   @id @default(uuid())
+  fromNodeId String
+  toNodeId   String
+  edgeType   String   // AFFECTS | BLOCKS | CONNECTED_TO | LOCATED_NEAR | ASSIGNED_TO | SERVES | REQUIRES_ACCESS_TO | REDUCES_ACCESS_TO
+  weight     Float    @default(1.0)
+  confidence Float    @default(1.0)
+  status     String   @default("ACTIVE") // ACTIVE | RESOLVED | INACTIVE
+  evidence   String?
+  source     String   @default("EVENT_GRAPH_ENGINE")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  fromNode EventGraphNode @relation("EdgeFromNode", fields: [fromNodeId], references: [id], onDelete: Cascade)
+  toNode   EventGraphNode @relation("EdgeToNode", fields: [toNodeId], references: [id], onDelete: Cascade)
+
+  @@unique([fromNodeId, toNodeId, edgeType])
+  @@index([fromNodeId])
+  @@index([toNodeId])
+}
+
+// 13. RiskAssessment (Cascade impact & explainable risk alert)
+model RiskAssessment {
+  id                String   @id @default(uuid())
+  triggerEventType  String
+  triggerEntityId   String
+  incidentId        String?
+  targetNodeId      String?
+  targetEntityType  String
+  targetEntityId    String
+  riskScore         Float
+  confidence        Float
+  isInferred        Boolean  @default(true)
+  reason            String
+  evidenceJson      String   @default("[]")
+  recommendedAction String
+  status            String   @default("ACTIVE") // ACTIVE | ACKNOWLEDGED | MITIGATED
+  source            String   @default("RISK_CASCADE_ENGINE")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  incident   Incident?       @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  targetNode EventGraphNode? @relation(fields: [targetNodeId], references: [id], onDelete: SetNull)
+
+  @@index([incidentId])
+  @@index([status])
+}
+
+// 14. RouteCalculation (Routing engine result)
+model RouteCalculation {
+  id               String   @id @default(uuid())
+  algorithm        String   // BFS | DFS | DIJKSTRA | ASTAR
+  originLat        Float
+  originLng        Float
+  destLat          Float
+  destLng          Float
+  startNodeCode    String
+  endNodeCode      String
+  pathNodesJson    String   @default("[]")
+  segmentIdsJson   String   @default("[]")
+  totalDistanceKm  Float
+  estimatedMinutes Float
+  isEstimated      Boolean  @default(true)
+  isAlternative    Boolean  @default(false)
+  status           String   @default("COMPUTED") // COMPUTED | NO_ROUTE_FOUND | SUPERSEDED
+  assignmentId     String?
+  source           String   @default("ROUTING_ENGINE")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  assignment         Assignment?  @relation("AssignmentRouteHistory", fields: [assignmentId], references: [id], onDelete: SetNull)
+  primaryAssignments Assignment[] @relation("PrimaryAssignmentRoute")
+
+  @@index([assignmentId])
+}
+
+// 15. Notification (User & role notifications)
+model Notification {
+  id              String   @id @default(uuid())
+  recipientUserId String?
+  recipientRole   String?
+  incidentId      String?
+  type            String
+  severity        String   @default("INFO") // INFO | WARNING | CRITICAL
+  title           String
+  message         String
+  payloadJson     String   @default("{}")
+  status          String   @default("UNREAD") // UNREAD | READ | ACKNOWLEDGED
+  source          String   @default("NOTIFICATION_SERVICE")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  recipientUser User?     @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  incident      Incident? @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+
+  @@index([recipientUserId, status])
+  @@index([recipientRole, status])
+}
+
+// 16. StatusHistory (Entity state transition history)
+model StatusHistory {
+  id          String   @id @default(uuid())
+  entityType  String   // INCIDENT | ROAD_SEGMENT | ASSIGNMENT | RESOURCE
+  entityId    String
+  incidentId  String?
+  fromStatus  String?
+  toStatus    String
+  status      String   @default("RECORDED")
+  changedById String?
+  reason      String?
+  source      String   @default("STATE_MACHINE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  incident  Incident? @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  changedBy User?     @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([incidentId])
+}
+
+// 17. SimulationScenario (Isolated what-if scenario)
+model SimulationScenario {
+  id                     String   @id @default(uuid())
+  name                   String
+  description            String
+  createdById            String
+  baselineSnapshotJson   String   @default("{}")
+  hypotheticalEventsJson String   @default("[]")
+  status                 String   @default("READY") // DRAFT | READY | COMPLETED | RESET
+  source                 String   @default("SIMULATION_SANDBOX")
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  createdBy User               @relation(fields: [createdById], references: [id])
+  results   SimulationResult[]
+}
+
+// 18. SimulationResult (Isolated comparison outputs)
+model SimulationResult {
+  id                    String   @id @default(uuid())
+  scenarioId            String
+  isSimulated           Boolean  @default(true)
+  affectedEntitiesJson  String   @default("[]")
+  routeChangesJson      String   @default("[]")
+  resourceShortagesJson String   @default("[]")
+  baselineMetricsJson   String   @default("{}")
+  simulatedMetricsJson  String   @default("{}")
+  summary               String
+  status                String   @default("COMPLETED")
+  source                String   @default("SIMULATION_SANDBOX")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  scenario SimulationScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+
+  @@index([scenarioId])
+}
+
+// 19. SyncRecord (Offline synchronization & idempotency)
+model SyncRecord {
+  id              String   @id @default(uuid())
+  idempotencyKey  String   @unique
+  clientLocalId   String
+  userId          String
+  entityType      String
+  serverEntityId  String?
+  payloadHash     String
+  status          String   @default("PENDING") // PENDING | SYNCED | CONFLICT | FAILED
+  conflictDetails String?
+  source          String   @default("OFFLINE_SYNC")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, clientLocalId])
+}
+
+// 20. AuditLog (System-wide compliance & accountability trail)
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorRole  String?
+  action     String
+  entityType String
+  entityId   String
+  incidentId String?
+  beforeJson String?
+  afterJson  String?
+  ipAddress  String?
+  status     String   @default("RECORDED")
+  source     String   @default("AUDIT_LOGGER")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  actor    User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  incident Incident? @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([incidentId])
+}

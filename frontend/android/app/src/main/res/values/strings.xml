@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AURA SOS</string>
+    <string name="title_activity_main">AURA SOS</string>
+    <string name="package_name">com.aura.resilience</string>
+    <string name="custom_url_scheme">com.aura.resilience</string>
+</resources>

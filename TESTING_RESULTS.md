@@ -1,0 +1,18 @@
+# AURA — Testing Results Log
+
+| Date | Step | Suite | Result | Details |
+|---|---|---|---|---|
+| 2026-12-03 | Step 0 | Environment Check | Passed | Verified Python 3.12.10, Node v24.13.0, npm 11.6.2, SQLite 3.49.1, PostgreSQL 18 |
+| 2026-12-03 | Step 1 | `backend/tests/step1-data-model.test.ts` | Passed (2/2) | Verified all 20 Prisma models, FKs, seed data, and Incident/Report/History/Audit transaction |
+| 2026-12-03 | Step 2 | `backend/tests/step2-backend-foundation.test.ts` | Passed (5/5) | Verified `/health`, `/docs`, 401/403 RBAC, 400 validation, multipart attachment upload, and API incident creation/retrieval |
+| 2026-12-03 | Steps 6–7 | `ai-service/tests/test_ai_service.py` | Passed (5/5) | Verified FastAPI `/ai/v1/health`, `/ai/v1/analyze` (`FLOOD`, `ACCIDENT`, `CIVIC_INFRASTRUCTURE`, human verification flag), and `/ai/v1/duplicates` |
+| 2026-12-03 | Steps 5–13 | `backend/tests/step4-to-13-engines.test.ts` | Passed (6/6) | Verified state machine, Event Graph, Cascade Risk, BFS/DFS/Dijkstra/A* routing, resource allocation, isolated simulation, and offline attachment sync |
+| 2026-12-03 | Step 16 | `backend/tests/step16-flood-e2e-and-failures.test.ts` | Passed (2/2) | Verified complete 18-step Flood E2E workflow against live Python AI service + failure scenarios (duplicate key, resource shortage, no route, `AI_UNAVAILABLE` fallback, `503 DATABASE_UNAVAILABLE`) |
+| 2026-12-03 | Multi-Hazard | `backend/tests/multi-hazard-e2e.test.ts` | Passed (5/5) | Verified complete unified pipeline across `FIRE` (`RES-FIRE-04`), `ACCIDENT` (`RES-MED-02`), `MEDICAL` (`RES-MED-02`), `CIVIC_INFRASTRUCTURE` (`RES-UTIL-03`), and Simulation reuse of Graph + Risk + Routing + Allocation |
+| 2026-12-03 | Public SOS & Offline | `backend/tests/public-sos-and-offline.test.ts` | Passed (2/2) | Verified unauthenticated `/public/sos`, `/public/sos/sync` with offline attachment, `/public/track/:code`, `/public/facilities`, and 401 protection on private routes |
+| 2026-12-03 | Emergency SOS UX | Live Browser Verification (`http://localhost:5173`) | Passed | Verified registration-free Flood SOS (`AURA-BBA645`), 6-step progress tracker, offline SOS queue (`PENDING`) -> reconnect auto-sync (`AURA-9B6696`), cached shelters, SMS fallback link, and Command Centre receipt |
+| 2026-12-03 | Auto-Location & Load | `backend/tests/location-and-load.test.ts` | Passed (4/4) | Verified JPEG EXIF GPS, MP4 Video `©xyz` GPS, text landmark/coord extraction, auto-location on `/public/sos`, dynamic road traffic load (`5.0x`), 50-concurrent-SOS burst (1.13s, 0 errors), and `429 RATE_LIMITED` |
+| 2026-12-03 | Assistant & Matrix | `backend/tests/assistant-and-matrix.test.ts` | Passed (2/2) | Verified Floyd-Warshall all-pairs matrix (`/routes/matrix`) updating on road closure and RBAC-protected data-grounded Assistant (`/assistant/query`) |
+| 2026-12-03 | Android Native APK | `frontend/android` (`.\gradlew.bat assembleDebug`) | Passed | Built `frontend/android/app/build/outputs/apk/debug/app-debug.apk` cleanly via Capacitor + Gradle 9.8.2 + JDK 23 |
+| 2026-12-03 | Steps 3, 4, 14, 15 | Live Browser Verification (`http://localhost:5173`) | Passed | Verified Citizen login & RBAC redirect, flood report submission (`AURA-FEDB3B`), Operator AI/verify/dispatch, Event Graph, Simulation, and Field Response view |
+| 2026-12-03 | Steps 13–15 Polish | Live Browser Verification (`http://localhost:5173`) | Passed | Verified offline queue -> reconnect sync (`AURA-FCAE73`), interactive SVG Event Graph node click, persisted route history, Simulation `RESET`, and Field `Accept` -> `Mark En Route` (`EN_ROUTE`) |

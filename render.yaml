@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: aura-ai-service
+    runtime: docker
+    dockerfilePath: ./ai-service/Dockerfile
+    dockerContext: ./ai-service
+    plan: free
+    healthCheckPath: /ai/v1/health
+
+  - type: web
+    name: aura-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AI_SERVICE_URL
+        fromService:
+          type: web
+          name: aura-ai-service
+          property: hostport
+      - key: DATABASE_URL
+        value: "file:./aura.db?connection_limit=1&socket_timeout=30"
