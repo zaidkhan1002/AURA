@@ -328,7 +328,14 @@ export function FieldPortal({ realtimeTick }: { realtimeTick: number }) {
             <CityTopologyMap
               roads={roads}
               facilities={facilities}
-              incidents={assignments.map((a) => a.incident!).filter(Boolean)}
+              incidents={Array.from(
+                new Map(
+                  assignments
+                    .map((a) => a.incident)
+                    .filter((inc): inc is NonNullable<typeof inc> => Boolean(inc))
+                    .map((inc) => [inc.id, inc])
+                ).values()
+              )}
               resources={resources}
               highlightedPathNodes={activeRouteNodes}
               height={300}

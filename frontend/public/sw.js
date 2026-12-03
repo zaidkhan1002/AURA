@@ -1,5 +1,5 @@
-const CACHE_NAME = 'aura-offline-v1';
-const APP_SHELL = ['/', '/index.html', '/login', '/citizen', '/field', '/manifest.webmanifest'];
+const CACHE_NAME = 'aura-offline-v2';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -22,7 +22,15 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never intercept WebSocket or mutating API calls; cache-first for static assets, network-first for navigation/public facilities
+  if (
+    url.pathname.startsWith('/@vite') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.startsWith('/src/')
+  ) {
+    return;
+  }
+
   if (url.pathname.startsWith('/api/v1/public/facilities')) {
     event.respondWith(
       fetch(request)
@@ -56,7 +64,7 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached;
       return fetch(request)
         .then((res) => {
-          if (res.ok && url.origin === self.location.origin) {
+          if (res.ok && url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }

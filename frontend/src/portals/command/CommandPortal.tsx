@@ -31,7 +31,7 @@ import { CityTopologyMap } from '../../components/CityTopologyMap';
 import { EventGraphViewer } from '../../components/EventGraphViewer';
 import { EmptyState, ErrorBanner, LoadingState, SeverityBadge, StatusBadge } from '../../components/ui';
 
-type CommandTab = 'triage' | 'graph' | 'routing' | 'allocation' | 'simulation' | 'assistant' | 'audit';
+type CommandTab = 'triage' | 'graph' | 'routing' | 'allocation' | 'simulation' | 'assistant' | 'users' | 'audit';
 
 export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
   const [tab, setTab] = useState<CommandTab>('triage');
@@ -56,6 +56,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [recentRoutes, setRecentRoutes] = useState<Awaited<ReturnType<typeof api.listRoutes>>>([]);
+  const [usersList, setUsersList] = useState<Awaited<ReturnType<typeof api.listUsers>>>([]);
 
   // Interactive Routing State
   const [routeStart, setRouteStart] = useState('N1');
@@ -78,7 +79,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
 
   const loadAll = useCallback(async () => {
     try {
-      const [inc, graph, rsk, rd, fac, res, asg, sim, notifs, aud, routes] = await Promise.all([
+      const [inc, graph, rsk, rd, fac, res, asg, sim, notifs, aud, routes, usrs] = await Promise.all([
         api.listIncidents(),
         api.getGraph(),
         api.listRisks(),
@@ -90,6 +91,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
         api.listNotifications(),
         api.listAudit(),
         api.listRoutes(),
+        api.listUsers().catch(() => []),
       ]);
 
       setIncidents(inc);
@@ -104,6 +106,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
       setNotifications(notifs);
       setAuditLogs(aud);
       setRecentRoutes(routes);
+      setUsersList(usrs);
 
       const targetId = selectedIncident?.id || inc[0]?.id;
       if (targetId) {
@@ -361,6 +364,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
             ['allocation', 'Resource Dispatch', <Truck className="w-3.5 h-3.5" />],
             ['simulation', 'Disaster Simulation', <FlaskConical className="w-3.5 h-3.5" />],
             ['assistant', 'AURA Assistant', <Brain className="w-3.5 h-3.5" />],
+            ['users', 'Users & Roles', <ShieldCheck className="w-3.5 h-3.5" />],
             ['audit', 'Audit Log', <FileText className="w-3.5 h-3.5" />],
           ] as Array<[CommandTab, string, React.ReactNode]>
         ).map(([id, label, icon]) => (
@@ -1181,7 +1185,44 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
             </div>
           )}
 
-          {/* TAB 7: AUDIT TRAIL */}
+          {/* TAB 7: USERS & ROLES DIRECTORY */}
+          {tab === 'users' && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 overflow-x-auto">
+              <h2 className="text-sm font-semibold text-white mb-3">
+                System Users &amp; Role Directory ({usersList.length})
+              </h2>
+              <table className="w-full text-left text-xs">
+                <thead className="text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="py-2 pr-3">Name</th>
+                    <th className="py-2 pr-3">Email</th>
+                    <th className="py-2 pr-3">Role</th>
+                    <th className="py-2 pr-3">Unit Code</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {usersList.map((u) => (
+                    <tr key={u.id} className="text-slate-300">
+                      <td className="py-2 pr-3 font-medium text-white">{u.name}</td>
+                      <td className="py-2 pr-3 font-mono">{u.email}</td>
+                      <td className="py-2 pr-3">
+                        <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono text-[11px]">
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 font-mono text-slate-400">{u.unitCode || '—'}</td>
+                      <td className="py-2">
+                        <StatusBadge status={u.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* TAB 8: AUDIT TRAIL */}
           {tab === 'audit' && (
             <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 overflow-x-auto">
               <h2 className="text-sm font-semibold text-white mb-3">System Audit Trail ({auditLogs.length})</h2>

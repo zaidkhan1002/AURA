@@ -161,6 +161,9 @@ export const api = {
 
   me: () => request<AuthUser>('/auth/me'),
 
+  listUsers: () =>
+    request<Array<AuthUser & { status: string; createdAt: string }>>('/users'),
+
   listIncidents: (params?: { status?: string; category?: string }) => {
     const qs = new URLSearchParams();
     if (params?.status) qs.set('status', params.status);

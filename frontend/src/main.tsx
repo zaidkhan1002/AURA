@@ -5,7 +5,21 @@ import './index.css';
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    if (import.meta.env.PROD) {
+      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    } else {
+      // Never serve stale cached Vite dev chunks across restarts
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => undefined);
+      if ('caches' in window) {
+        caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          .catch(() => undefined);
+      }
+    }
   });
 }
 
