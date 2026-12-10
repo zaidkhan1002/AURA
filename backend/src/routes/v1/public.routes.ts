@@ -9,6 +9,7 @@ import { createRateLimiter } from '../../middleware/rateLimiter';
 import { incidentService } from '../../services/IncidentService';
 import { synchronizationService } from '../../services/SynchronizationService';
 import { resourceService } from '../../services/ResourceService';
+import { haversineKm } from '../../services/RoadNetworkService';
 import {
   extractLocationFromMediaFiles,
   extractLocationFromText,
@@ -65,26 +66,51 @@ async function getGuestSosActor(): Promise<AuthPayload> {
   };
 }
 
-router.get('/facilities', async (_req, res, next) => {
+router.get('/facilities', async (req, res, next) => {
   try {
     const facilities = await resourceService.listFacilities();
+    const userLat = req.query.lat !== undefined ? Number(req.query.lat) : null;
+    const userLng = req.query.lng !== undefined ? Number(req.query.lng) : null;
+    const hasCoords = userLat !== null && userLng !== null && Number.isFinite(userLat) && Number.isFinite(userLng);
+
+    const mapped = facilities.map((f) => ({
+      id: f.id,
+      code: f.code,
+      name: f.name,
+      facilityType: f.facilityType,
+      latitude: f.latitude,
+      longitude: f.longitude,
+      nearestNode: f.nearestNode,
+      capacity: f.capacity,
+      status: f.status,
+      distanceKm: hasCoords ? Number(haversineKm(userLat!, userLng!, f.latitude, f.longitude).toFixed(2)) : undefined,
+    }));
+
+    if (hasCoords) {
+      mapped.sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0));
+    }
+
     res.json({
       success: true,
-      data: facilities.map((f) => ({
-        id: f.id,
-        code: f.code,
-        name: f.name,
-        facilityType: f.facilityType,
-        latitude: f.latitude,
-        longitude: f.longitude,
-        nearestNode: f.nearestNode,
-        capacity: f.capacity,
-        status: f.status,
-      })),
+      data: mapped,
     });
   } catch (err) {
     next(err);
   }
+});
+
+router.get('/helplines', (_req, res) => {
+  res.json({
+    success: true,
+    data: [
+      { id: '112', number: '112', label: 'National Emergency (Police / Fire / Rescue)', category: 'ALL' },
+      { id: '108', number: '108', label: 'Emergency Medical & Ambulance', category: 'MEDICAL' },
+      { id: '101', number: '101', label: 'Fire & Rescue Services', category: 'FIRE' },
+      { id: '1070', number: '1070', label: 'State Disaster Management / Flood Relief', category: 'DISASTER' },
+      { id: '14416', number: '14416', label: 'Tele-MANAS 24x7 Mental Health & Panic Care', category: 'MENTAL_HEALTH' },
+      { id: '1091', number: '1091', label: 'Women Safety Helpline', category: 'SAFETY' },
+    ],
+  });
 });
 
 router.get('/track/:trackingCode', async (req, res, next) => {

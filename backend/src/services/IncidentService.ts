@@ -749,6 +749,63 @@ export class IncidentService {
 
     return this.getIncidentById(id, actor);
   }
+
+  async addFollowUpNote(id: string, note: string, actor: AuthPayload, ipAddress?: string) {
+    const prisma = getPrisma();
+    const existing = await prisma.incident.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, 'INCIDENT_NOT_FOUND', `Incident ${id} was not found`);
+    }
+    if (actor.role === 'CITIZEN' && existing.createdById !== actor.userId) {
+      throw new AppError(403, 'FORBIDDEN', 'Citizens can only update their own incidents');
+    }
+
+    const cleanNote = note.trim();
+    const entry = await prisma.statusHistory.create({
+      data: {
+        entityType: 'INCIDENT',
+        entityId: id,
+        incidentId: id,
+        fromStatus: existing.status,
+        toStatus: existing.status,
+        changedById: actor.userId,
+        reason: `[NOTE - ${actor.role}] ${cleanNote}`,
+        source: actor.role === 'FIELD_RESPONDER' ? 'FIELD_APP' : 'USER_FOLLOWUP',
+      },
+    });
+
+    await auditService.record({
+      actorId: actor.userId,
+      actorRole: actor.role,
+      action: 'INCIDENT_NOTE_ADDED',
+      entityType: 'INCIDENT',
+      entityId: id,
+      incidentId: id,
+      after: { note: cleanNote },
+      ipAddress,
+      source: 'INCIDENT_SERVICE',
+    });
+
+    await notificationService.create({
+      recipientRole: actor.role === 'CITIZEN' ? 'OPERATOR' : undefined,
+      recipientUserId: actor.role !== 'CITIZEN' ? existing.createdById : undefined,
+      incidentId: id,
+      type: 'INCIDENT_NOTE_ADDED',
+      severity: 'INFO',
+      title: `Update on ${existing.trackingCode}`,
+      message: cleanNote,
+      payload: { incidentId: id, noteId: entry.id },
+      source: 'INCIDENT_SERVICE',
+    });
+
+    await domainEventBus.publish(
+      'INCIDENT_STATUS_CHANGED',
+      { incident: existing, note: cleanNote, noteId: entry.id },
+      { actorId: actor.userId, incidentId: id }
+    );
+
+    return this.getIncidentById(id, actor);
+  }
 }
 
 export const incidentService = new IncidentService();

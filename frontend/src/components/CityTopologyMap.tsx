@@ -22,10 +22,16 @@ const MAX_LAT = 37.788;
 const MIN_LNG = -122.434;
 const MAX_LNG = -122.398;
 
+function isInsideMetroGrid(lat: number, lng: number) {
+  return lat >= MIN_LAT - 0.006 && lat <= MAX_LAT + 0.006 && lng >= MIN_LNG - 0.006 && lng <= MAX_LNG + 0.006;
+}
+
 function project(lat: number, lng: number, width: number, height: number) {
-  const x = ((lng - MIN_LNG) / (MAX_LNG - MIN_LNG)) * (width - 80) + 40;
-  const y = (1 - (lat - MIN_LAT) / (MAX_LAT - MIN_LAT)) * (height - 60) + 30;
-  return { x, y };
+  const clampedLat = Math.min(MAX_LAT, Math.max(MIN_LAT, lat));
+  const clampedLng = Math.min(MAX_LNG, Math.max(MIN_LNG, lng));
+  const x = ((clampedLng - MIN_LNG) / (MAX_LNG - MIN_LNG)) * (width - 80) + 40;
+  const y = (1 - (clampedLat - MIN_LAT) / (MAX_LAT - MIN_LAT)) * (height - 60) + 30;
+  return { x, y, external: !isInsideMetroGrid(lat, lng) };
 }
 
 function unproject(x: number, y: number, width: number, height: number) {
@@ -213,14 +219,16 @@ export function CityTopologyMap({
         })}
 
         {/* Incidents */}
-        {incidents.map((inc) => {
+        {incidents.map((inc, idx) => {
           const p = project(inc.latitude, inc.longitude, width, height);
+          const drawX = p.external ? 520 : p.x;
+          const drawY = p.external ? 26 + (idx % 4) * 20 : p.y;
           return (
             <g key={inc.id}>
-              <circle cx={p.x} cy={p.y} r="7" fill="#f43f5e" fillOpacity="0.35" stroke="#fb7185" strokeWidth="1.5" />
-              <circle cx={p.x} cy={p.y} r="3" fill="#f43f5e" />
-              <text x={p.x + 9} y={p.y + 3} fill="#fda4af" fontSize="9" fontWeight="700">
-                {inc.trackingCode}
+              <circle cx={drawX} cy={drawY} r="7" fill="#f43f5e" fillOpacity="0.35" stroke="#fb7185" strokeWidth="1.5" />
+              <circle cx={drawX} cy={drawY} r="3" fill="#f43f5e" />
+              <text x={drawX + 9} y={drawY + 3} fill="#fda4af" fontSize="9" fontWeight="700">
+                {p.external ? `${inc.trackingCode} (GPS)` : inc.trackingCode}
               </text>
             </g>
           );

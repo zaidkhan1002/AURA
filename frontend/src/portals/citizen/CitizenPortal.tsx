@@ -1,6 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { MapPin, Upload, Wifi, WifiOff, RefreshCw, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
+import {
+  MapPin,
+  Upload,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  MessageSquare,
+  HeartHandshake,
+  Send,
+  Hospital,
+  Navigation,
+} from 'lucide-react';
 import { api } from '../../api/client';
+import { useI18n } from '../../i18n/I18nContext';
+import { CalmPanicCompanion } from '../../components/CalmPanicCompanion';
+import { AttachmentViewer } from '../../components/AttachmentViewer';
 import {
   enqueueOfflineItem,
   getCachedFacilities,
@@ -39,6 +55,9 @@ function fileToDataUrl(file: File): Promise<string> {
 }
 
 export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
+  const { t, speakText } = useI18n();
+  const [calmOpen, setCalmOpen] = useState(false);
+  const [followUpNote, setFollowUpNote] = useState('');
   const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<IncidentRecord | null>(null);
   const [roads, setRoads] = useState<RoadSegmentRecord[]>([]);
@@ -74,7 +93,7 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
       const [incList, roadList, facList] = await Promise.all([
         api.listIncidents(),
         api.listRoads(),
-        api.listFacilities(),
+        api.listPublicFacilities(latitude, longitude),
       ]);
       setIncidents(incList);
       setRoads(roadList);
@@ -287,13 +306,26 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
       <div className="max-w-7xl mx-auto px-4 py-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-extrabold text-slate-950">Citizen Emergency &amp; Civic Portal</h1>
+            <h1 className="text-2xl font-extrabold text-slate-950">{t('citizenPortalTitle')}</h1>
             <p className="text-sm text-slate-600">
               Tap an emergency type, share your location, and track help arriving in real time.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCalmOpen((c) => !c)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                calmOpen
+                  ? 'bg-teal-700 text-white border-teal-800'
+                  : 'bg-teal-50 text-teal-900 border-teal-300 hover:bg-teal-100'
+              }`}
+            >
+              <HeartHandshake className="w-3.5 h-3.5" />
+              {calmOpen ? 'Back to Standard Report Form' : t('calmModeBtn')}
+            </button>
+
             <button
               type="button"
               onClick={toggleOfflineMode}
@@ -304,7 +336,7 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
               }`}
             >
               {simOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
-              {simOffline ? 'Offline Mode (Tap to Reconnect)' : 'Online (Tap to Test Offline)'}
+              {simOffline ? t('offlineLabel') : t('onlineLabel')}
             </button>
 
             {pendingCount > 0 && !simOffline && (
@@ -333,6 +365,44 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
           </div>
         )}
 
+        {calmOpen && (
+          <CalmPanicCompanion
+            sosSending={submitting}
+            lastTrackingCode={selectedIncident?.trackingCode || null}
+            offlineSaved={simOffline && notice ? notice : null}
+            onOneTapSos={async (cat, msg) => {
+              setSubmitting(true);
+              setError('');
+              setNotice('');
+              const reportedAt = new Date().toISOString();
+              if (!isAppOnline()) {
+                await queueOfflineReport(`${msg} (${areaLabel})`, reportedAt);
+                setSubmitting(false);
+                return;
+              }
+              try {
+                const fd = new FormData();
+                fd.append('category', cat);
+                fd.append('severity', 'CRITICAL');
+                fd.append('description', `${msg} (${areaLabel})`);
+                fd.append('latitude', String(latitude));
+                fd.append('longitude', String(longitude));
+                fd.append('address', areaLabel);
+                fd.append('reportedAt', reportedAt);
+                const created = await api.createIncident(fd, crypto.randomUUID());
+                setSelectedIncident(created);
+                setNotice(`Assisted SOS submitted! Tracking ID: ${created.trackingCode}`);
+                speakText(`Help request sent. Your tracking code is ${created.trackingCode}.`);
+                await loadData();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to send SOS');
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+          />
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Simple Citizen Reporting Card */}
           <div className="lg:col-span-6 space-y-4">
@@ -343,19 +413,19 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
               <h2 className="text-lg font-bold text-slate-950">Report an Emergency or Issue</h2>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {EMERGENCY_TYPES.map((t) => (
+                {EMERGENCY_TYPES.map((et) => (
                   <button
-                    key={t.id}
+                    key={et.id}
                     type="button"
-                    onClick={() => setCategory(t.id)}
+                    onClick={() => setCategory(et.id)}
                     className={`p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center gap-2 ${
-                      category === t.id
-                        ? `${t.color} ring-2 ring-slate-900`
+                      category === et.id
+                        ? `${et.color} ring-2 ring-slate-900`
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    <span className="text-lg">{t.emoji}</span>
-                    <span>{t.label}</span>
+                    <span className="text-lg">{et.emoji}</span>
+                    <span>{t(et.labelKey)}</span>
                   </button>
                 ))}
               </div>
@@ -411,8 +481,9 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
-                    value={areaLabel}
+                    value={AREA_PRESETS.some((x) => x.label === areaLabel) ? areaLabel : '__CUSTOM__'}
                     onChange={(e) => {
+                      if (e.target.value === '__CUSTOM__') return;
                       setAreaLabel(e.target.value);
                       const p = AREA_PRESETS.find((x) => x.label === e.target.value);
                       if (p) {
@@ -422,6 +493,9 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
                     }}
                     className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
                   >
+                    {!AREA_PRESETS.some((x) => x.label === areaLabel) && (
+                      <option value="__CUSTOM__">{areaLabel}</option>
+                    )}
                     {AREA_PRESETS.map((a) => (
                       <option key={a.label} value={a.label}>
                         {a.label}
@@ -617,6 +691,38 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
 
                 <IncidentProgressStepper status={selectedIncident.status} />
 
+                <AttachmentViewer attachments={selectedIncident.attachments} />
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!followUpNote.trim()) return;
+                    try {
+                      const updated = await api.addIncidentNote(selectedIncident.id, followUpNote.trim());
+                      setSelectedIncident(updated);
+                      setFollowUpNote('');
+                      setNotice('Follow-up update attached to incident timeline.');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to send follow-up note');
+                    }
+                  }}
+                  className="flex gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    value={followUpNote}
+                    onChange={(e) => setFollowUpNote(e.target.value)}
+                    placeholder="Add live follow-up note (e.g., water level update, people count)..."
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-900"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-semibold"
+                  >
+                    <Send className="w-3 h-3" /> Send Note
+                  </button>
+                </form>
+
                 <div className="space-y-1.5 pt-2">
                   {(selectedIncident.statusHistory || []).map((h) => (
                     <div key={h.id} className="text-xs text-slate-700 border-l-2 border-cyan-500 pl-2.5">
@@ -625,6 +731,38 @@ export function CitizenPortal({ realtimeTick }: { realtimeTick: number }) {
                       <span className="text-slate-400">
                         ({new Date(h.createdAt).toLocaleTimeString()})
                       </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {facilities.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white shadow-sm p-5 space-y-2.5">
+                <h3 className="text-sm font-bold text-slate-950 flex items-center gap-2">
+                  <Hospital className="w-4 h-4 text-rose-600" /> {t('safeShelters')}
+                </h3>
+                <div className="space-y-2">
+                  {facilities.map((fac) => (
+                    <div
+                      key={fac.id}
+                      className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900">{fac.name}</div>
+                        <div className="text-slate-600">
+                          {fac.facilityType} • Cap: {fac.capacity}
+                          {fac.distanceKm !== undefined ? ` • ${fac.distanceKm} km` : ''}
+                        </div>
+                      </div>
+                      <a
+                        href={`https://www.openstreetmap.org/directions?from=${latitude},${longitude}&to=${fac.latitude},${fac.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-semibold"
+                      >
+                        <Navigation className="w-3 h-3" /> Directions
+                      </a>
                     </div>
                   ))}
                 </div>

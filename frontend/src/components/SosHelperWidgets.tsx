@@ -1,22 +1,31 @@
 import React, { useState } from 'react';
 import { Mic, MicOff, Check } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 export const AREA_PRESETS = [
-  { label: 'Riverfront Lowlands (Near Main Road)', lat: 37.7742, lng: -122.4210 },
-  { label: 'Central Crossing', lat: 37.7750, lng: -122.4150 },
-  { label: 'Metro General Hospital Area', lat: 37.7770, lng: -122.4040 },
-  { label: 'Highland Community Shelter Area', lat: 37.7820, lng: -122.4020 },
-  { label: 'Civic Plaza & Substation', lat: 37.7810, lng: -122.4200 },
-  { label: 'South Harbor', lat: 37.7670, lng: -122.4140 },
-  { label: 'West Emergency Depot', lat: 37.7700, lng: -122.4300 },
+  { label: 'Riverfront Lowlands (Near Main Road)', lat: 37.7742, lng: -122.421 },
+  { label: 'Central Crossing', lat: 37.775, lng: -122.415 },
+  { label: 'Metro General Hospital Area', lat: 37.777, lng: -122.404 },
+  { label: 'Highland Community Shelter Area', lat: 37.782, lng: -122.402 },
+  { label: 'Civic Plaza & Substation', lat: 37.781, lng: -122.42 },
+  { label: 'South Harbor', lat: 37.767, lng: -122.414 },
+  { label: 'West Emergency Depot', lat: 37.77, lng: -122.43 },
+  { label: 'New Delhi Central (India)', lat: 28.6139, lng: 77.209 },
+  { label: 'Mumbai Metro (India)', lat: 19.076, lng: 72.8777 },
+  { label: 'Bengaluru Metro (India)', lat: 12.9716, lng: 77.5946 },
+  { label: 'Chennai Metro (India)', lat: 13.0827, lng: 80.2707 },
+  { label: 'Kolkata Metro (India)', lat: 22.5726, lng: 88.3639 },
+  { label: 'Hyderabad Metro (India)', lat: 17.385, lng: 78.4867 },
 ];
 
 export const EMERGENCY_TYPES = [
-  { id: 'FLOOD', label: 'Flood / Trapped', emoji: '🌊', color: 'border-sky-500 bg-sky-50 text-sky-900' },
-  { id: 'MEDICAL', label: 'Medical Emergency', emoji: '🚑', color: 'border-rose-500 bg-rose-50 text-rose-900' },
-  { id: 'FIRE', label: 'Fire / Smoke', emoji: '🔥', color: 'border-orange-500 bg-orange-50 text-orange-900' },
-  { id: 'ACCIDENT', label: 'Road Accident', emoji: '🚗', color: 'border-amber-500 bg-amber-50 text-amber-900' },
-  { id: 'CIVIC_INFRASTRUCTURE', label: 'Road / Utility Issue', emoji: '🛣️', color: 'border-slate-500 bg-slate-100 text-slate-900' },
+  { id: 'FLOOD', labelKey: 'catFlood', label: 'Flood / Trapped', emoji: '🌊', color: 'border-sky-500 bg-sky-50 text-sky-900' },
+  { id: 'MEDICAL', labelKey: 'catMedical', label: 'Medical Emergency', emoji: '🚑', color: 'border-rose-500 bg-rose-50 text-rose-900' },
+  { id: 'FIRE', labelKey: 'catFire', label: 'Fire / Smoke', emoji: '🔥', color: 'border-orange-500 bg-orange-50 text-orange-900' },
+  { id: 'ACCIDENT', labelKey: 'catAccident', label: 'Road Accident', emoji: '🚗', color: 'border-amber-500 bg-amber-50 text-amber-900' },
+  { id: 'LANDSLIDE', labelKey: 'catLandslide', label: 'Landslide / Collapse', emoji: '⛰️', color: 'border-stone-500 bg-stone-100 text-stone-900' },
+  { id: 'POWER_OUTAGE', labelKey: 'catPower', label: 'Power / Wire Down', emoji: '⚡', color: 'border-yellow-500 bg-yellow-50 text-yellow-900' },
+  { id: 'CIVIC_INFRASTRUCTURE', labelKey: 'catCivic', label: 'Road / Utility Issue', emoji: '🛣️', color: 'border-slate-500 bg-slate-100 text-slate-900' },
 ];
 
 export const SITUATION_CHIPS = [
@@ -25,6 +34,7 @@ export const SITUATION_CHIPS = [
   'Road completely blocked',
   'Person injured — need ambulance',
   'Power lines down',
+  'Senior citizen or child needs evacuation',
 ];
 
 const STEPS = [
@@ -78,6 +88,7 @@ export function IncidentProgressStepper({ status }: { status: string }) {
 }
 
 export function VoiceDictateButton({ onTranscript }: { onTranscript: (text: string) => void }) {
+  const { speechLocale, t } = useI18n();
   const [listening, setListening] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
 
@@ -100,7 +111,7 @@ export function VoiceDictateButton({ onTranscript }: { onTranscript: (text: stri
       onend: () => void;
       start: () => void;
     };
-    recognition.lang = 'en-US';
+    recognition.lang = speechLocale || 'en-IN';
     recognition.interimResults = false;
     setListening(true);
     recognition.onresult = (event) => {
@@ -109,13 +120,15 @@ export function VoiceDictateButton({ onTranscript }: { onTranscript: (text: stri
     };
     recognition.onerror = () => setListening(false);
     recognition.onend = () => setListening(false);
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+    }
   };
 
   if (unsupported) {
-    return (
-      <span className="text-[11px] text-slate-500">Voice input unavailable on this browser</span>
-    );
+    return <span className="text-[11px] text-slate-500">Voice input unavailable on this browser</span>;
   }
 
   return (
@@ -129,7 +142,7 @@ export function VoiceDictateButton({ onTranscript }: { onTranscript: (text: stri
       }`}
     >
       {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-rose-600" />}
-      {listening ? 'Listening...' : 'Speak Details'}
+      {listening ? t('voiceListening') : `${t('voiceSpeak')} (${speechLocale})`}
     </button>
   );
 }

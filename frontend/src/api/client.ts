@@ -13,6 +13,9 @@ import type {
   AuditLogRecord,
   SimulationScenarioRecord,
   IncidentRelationRecord,
+  HelplineRecord,
+  StorageDiagnostics,
+  UserRole,
 } from '../types/aura';
 
 export class ApiError extends Error {
@@ -88,9 +91,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () =>
-    request<{ service: string; status: string; database: string; aiService: string }>('/health'),
+    request<{
+      service: string;
+      status: string;
+      database: string;
+      aiService: string;
+      storage?: { engine: string; location: string; isDockerPostgres: boolean };
+    }>('/health'),
 
-  listPublicFacilities: () => request<FacilityRecord[]>('/public/facilities'),
+  getStorageInfo: () => request<StorageDiagnostics>('/system/storage'),
+
+  listPublicFacilities: (lat?: number, lng?: number) => {
+    const qs = lat !== undefined && lng !== undefined ? `?lat=${lat}&lng=${lng}` : '';
+    return request<FacilityRecord[]>(`/public/facilities${qs}`);
+  },
+
+  listHelplines: () => request<HelplineRecord[]>('/public/helplines'),
 
   sendPublicSos: (formData: FormData, idempotencyKey?: string) =>
     request<{
@@ -163,6 +179,34 @@ export const api = {
 
   listUsers: () =>
     request<Array<AuthUser & { status: string; createdAt: string }>>('/users'),
+
+  createUser: (body: {
+    email: string;
+    password: string;
+    name: string;
+    role: UserRole;
+    phone?: string;
+    unitCode?: string;
+  }) =>
+    request<AuthUser & { status: string; createdAt: string }>('/users', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateUser: (
+    userId: string,
+    body: { role?: UserRole; status?: 'ACTIVE' | 'SUSPENDED'; name?: string; phone?: string; unitCode?: string }
+  ) =>
+    request<AuthUser & { status: string; createdAt: string }>(`/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  addIncidentNote: (incidentId: string, note: string) =>
+    request<IncidentRecord>(`/incidents/${incidentId}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    }),
 
   listIncidents: (params?: { status?: string; category?: string }) => {
     const qs = new URLSearchParams();

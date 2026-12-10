@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Truck, Navigation, CheckCircle2, XCircle, Wifi, WifiOff, RefreshCw } from 'lucide-react';
+import { Truck, Navigation, CheckCircle2, XCircle, Wifi, WifiOff, RefreshCw, Bell, ExternalLink } from 'lucide-react';
 import { api } from '../../api/client';
 import {
   enqueueOfflineItem,
@@ -10,8 +10,15 @@ import {
   saveOfflineQueue,
   setSimulatedOfflineMode,
 } from '../../api/offlineQueue';
-import type { AssignmentRecord, FacilityRecord, ResourceRecord, RoadSegmentRecord } from '../../types/aura';
+import type {
+  AssignmentRecord,
+  FacilityRecord,
+  NotificationRecord,
+  ResourceRecord,
+  RoadSegmentRecord,
+} from '../../types/aura';
 import { CityTopologyMap } from '../../components/CityTopologyMap';
+import { AttachmentViewer } from '../../components/AttachmentViewer';
 import { EmptyState, ErrorBanner, LoadingState, SeverityBadge, StatusBadge } from '../../components/ui';
 
 export function FieldPortal({ realtimeTick }: { realtimeTick: number }) {
@@ -19,6 +26,7 @@ export function FieldPortal({ realtimeTick }: { realtimeTick: number }) {
   const [roads, setRoads] = useState<RoadSegmentRecord[]>([]);
   const [facilities, setFacilities] = useState<FacilityRecord[]>([]);
   const [resources, setResources] = useState<ResourceRecord[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -43,16 +51,18 @@ export function FieldPortal({ realtimeTick }: { realtimeTick: number }) {
       return;
     }
     try {
-      const [asg, rd, fac, res] = await Promise.all([
+      const [asg, rd, fac, res, notifs] = await Promise.all([
         api.listAssignments(),
         api.listRoads(),
         api.listFacilities(),
         api.listResources(),
+        api.listNotifications().catch(() => []),
       ]);
       setAssignments(asg);
       setRoads(rd);
       setFacilities(fac);
       setResources(res);
+      setNotifications(notifs);
       if (!obsRoadId && rd.length > 0) {
         const firstPrimary = rd.find((r) => !r.code.endsWith('_REV'));
         if (firstPrimary) setObsRoadId(firstPrimary.id);
@@ -259,14 +269,28 @@ export function FieldPortal({ realtimeTick }: { realtimeTick: number }) {
                       </p>
                     </div>
 
-                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs">
-                      <div className="flex items-center gap-1.5 text-cyan-300 font-semibold">
-                        <Navigation className="w-3.5 h-3.5" /> Recommended Route (Est. {a.estimatedArrivalMinutes ?? 'N/A'} min)
+                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-cyan-300 font-semibold">
+                          <Navigation className="w-3.5 h-3.5" /> Recommended Route (Est. {a.estimatedArrivalMinutes ?? 'N/A'} min)
+                        </div>
+                        {a.incident && (
+                          <a
+                            href={`https://www.openstreetmap.org/?mlat=${a.incident.latitude}&mlon=${a.incident.longitude}#map=15/${a.incident.latitude}/${a.incident.longitude}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline"
+                          >
+                            Open Map <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
                       </div>
-                      <div className="font-mono text-slate-300 mt-1">
+                      <div className="font-mono text-slate-300">
                         {pathNodes.length > 0 ? pathNodes.join(' → ') : 'No route computed'}
                       </div>
                     </div>
+
+                    <AttachmentViewer attachments={a.incident?.attachments} />
 
                     <input
                       type="text"
@@ -433,6 +457,39 @@ export function FieldPortal({ realtimeTick }: { realtimeTick: number }) {
                 Submit Field Incident
               </button>
             </form>
+
+            {notifications.length > 0 && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-amber-400" /> Field Dispatch Alerts ({notifications.filter((n) => n.status === 'UNREAD').length} unread)
+                </h3>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto text-xs">
+                  {notifications.slice(0, 6).map((n) => (
+                    <div
+                      key={n.id}
+                      className="p-2 rounded bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-200">{n.title}</div>
+                        <div className="text-slate-400">{n.message}</div>
+                      </div>
+                      {n.status === 'UNREAD' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.markNotificationRead(n.id);
+                            await loadData();
+                          }}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] shrink-0"
+                        >
+                          Mark Read
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -143,6 +143,34 @@ export interface FacilityRecord {
   nearestNode: string;
   capacity: number;
   status: string;
+  distanceKm?: number;
+}
+
+export interface HelplineRecord {
+  id: string;
+  number: string;
+  label: string;
+  category: string;
+}
+
+export interface StorageDiagnostics {
+  engine: string;
+  location: string;
+  isDockerPostgres: boolean;
+  uploadDir: string;
+  aiServiceUrl: string;
+  redisConfigured: boolean;
+  counts: {
+    users: number;
+    incidents: number;
+    reports: number;
+    attachments: number;
+    roads: number;
+    facilities: number;
+    resources: number;
+    assignments: number;
+    auditLogs: number;
+  };
 }
 
 export interface ResourceRecord {

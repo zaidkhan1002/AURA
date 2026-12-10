@@ -5,7 +5,9 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 export async function seedDatabase(client: PrismaClient = prisma) {
-  await client.$executeRawUnsafe('PRAGMA foreign_keys = ON;');
+  if ((process.env.DATABASE_URL || 'file:./dev.db').startsWith('file:')) {
+    await client.$executeRawUnsafe('PRAGMA foreign_keys = ON;');
+  }
 
   const passwordHash = await bcrypt.hash('AuraPass123!', 10);
 

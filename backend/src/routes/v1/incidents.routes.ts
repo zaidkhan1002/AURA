@@ -3,22 +3,28 @@ import { z } from 'zod';
 import { authenticate, requireRoles } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
 import { uploadMiddleware } from '../../config/upload';
+import { AppError } from '../../middleware/errorHandler';
 import { incidentService, IncidentStatus } from '../../services/IncidentService';
+import { extractLocationFromMediaFiles, extractLocationFromText } from '../../utils/locationExtractor';
 
 const router = Router();
 
 const createIncidentSchema = z.object({
   title: z.string().max(200).optional(),
   category: z.string().min(2).max(50),
-  description: z.string().min(5).max(3000),
+  description: z.string().min(3).max(3000),
   severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
-  latitude: z.coerce.number().min(-90).max(90),
-  longitude: z.coerce.number().min(-180).max(180),
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
   address: z.string().max(300).optional(),
   reportedAt: z.string().optional(),
   clientLocalId: z.string().optional(),
   idempotencyKey: z.string().optional(),
   source: z.string().optional(),
+});
+
+const noteSchema = z.object({
+  note: z.string().min(2).max(1000),
 });
 
 const transitionSchema = z.object({
@@ -62,8 +68,31 @@ router.post(
       const idempotencyKey =
         (req.headers['idempotency-key'] as string | undefined) || req.body.idempotencyKey;
 
+      let latitude = req.body.latitude as number | undefined;
+      let longitude = req.body.longitude as number | undefined;
+      let address = req.body.address as string | undefined;
+
+      if (latitude === undefined || longitude === undefined) {
+        const mediaLoc = extractLocationFromMediaFiles(attachments);
+        const textLoc = mediaLoc ? null : extractLocationFromText(`${req.body.description} ${address || ''}`);
+        const extracted = mediaLoc || textLoc;
+        if (!extracted) {
+          throw new AppError(400, 'LOCATION_REQUIRED', 'Please provide GPS coordinates or mention/attach location data');
+        }
+        latitude = extracted.latitude;
+        longitude = extracted.longitude;
+        address = address || extracted.address;
+      }
+
       const result = await incidentService.createIncident(
-        { ...req.body, idempotencyKey, attachments },
+        {
+          ...req.body,
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+          address,
+          idempotencyKey,
+          attachments,
+        },
         req.user!,
         req.ip
       );
@@ -162,6 +191,25 @@ router.post(
     try {
       const relation = await incidentService.confirmOrRejectRelation(String(req.params.id), req.body, req.user!);
       res.status(201).json({ success: true, data: relation });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/notes',
+  authenticate,
+  validateBody(noteSchema),
+  async (req, res, next) => {
+    try {
+      const updated = await incidentService.addFollowUpNote(
+        String(req.params.id),
+        req.body.note,
+        req.user!,
+        req.ip
+      );
+      res.status(201).json({ success: true, data: updated });
     } catch (err) {
       next(err);
     }

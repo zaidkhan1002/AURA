@@ -17,6 +17,9 @@ import {
   Clock,
   Hospital,
   Settings,
+  HeartHandshake,
+  Navigation,
+  Volume2,
 } from 'lucide-react';
 import { api, getApiOrigin } from '../api/client';
 import {
@@ -32,7 +35,10 @@ import {
   setSimulatedOfflineMode,
 } from '../api/offlineQueue';
 import { useAuth, getHomePathForRole } from '../auth/AuthContext';
-import type { FacilityRecord } from '../types/aura';
+import { useI18n } from '../i18n/I18nContext';
+import type { FacilityRecord, HelplineRecord } from '../types/aura';
+import { CalmPanicCompanion } from '../components/CalmPanicCompanion';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import {
   AREA_PRESETS,
   EMERGENCY_TYPES,
@@ -59,6 +65,14 @@ const DEMO_ACCOUNTS = [
   { label: 'Admin', email: 'admin@aura.local' },
 ];
 
+const DEFAULT_HELPLINES: HelplineRecord[] = [
+  { id: '112', number: '112', label: 'National Emergency (Police / Fire / Rescue)', category: 'ALL' },
+  { id: '108', number: '108', label: 'Emergency Medical & Ambulance', category: 'MEDICAL' },
+  { id: '101', number: '101', label: 'Fire & Rescue Services', category: 'FIRE' },
+  { id: '1070', number: '1070', label: 'Disaster Management / Flood Relief', category: 'DISASTER' },
+  { id: '14416', number: '14416', label: 'Tele-MANAS 24x7 Mental Health & Panic Care', category: 'MENTAL_HEALTH' },
+];
+
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -70,9 +84,10 @@ function fileToDataUrl(file: File): Promise<string> {
 
 export function LoginPage() {
   const { login, register } = useAuth();
+  const { t, speakText } = useI18n();
   const navigate = useNavigate();
 
-  const [entryMode, setEntryMode] = useState<'sos' | 'auth'>('sos');
+  const [entryMode, setEntryMode] = useState<'sos' | 'calm' | 'auth'>('sos');
 
   // SOS State (No login required)
   const [sosCategory, setSosCategory] = useState('FLOOD');
@@ -90,7 +105,7 @@ export function LoginPage() {
   const [sosError, setSosError] = useState('');
   const [sosNotice, setSosNotice] = useState('');
 
-  // Offline / Sync / Cached Shelters
+  // Offline / Sync / Cached Shelters / Helplines
   const [simOffline, setSimOffline] = useState(getSimulatedOfflineMode());
   const [browserOnline, setBrowserOnline] = useState(navigator.onLine);
   const [queue, setQueue] = useState<OfflineQueueItem[]>(getOfflineQueue());
@@ -98,6 +113,7 @@ export function LoginPage() {
   const [facilities, setFacilities] = useState<FacilityRecord[]>(
     getCachedFacilities<FacilityRecord>()
   );
+  const [helplines, setHelplines] = useState<HelplineRecord[]>(DEFAULT_HELPLINES);
 
   // Public SOS Tracker
   const [trackCodeInput, setTrackCodeInput] = useState('');
@@ -115,7 +131,7 @@ export function LoginPage() {
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  // Mobile / Custom Server URL Settings
+  // Mobile / Custom Server URL & DB Info Settings
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [serverUrlInput, setServerUrlInput] = useState(
     () => localStorage.getItem('aura_server_url') || getApiOrigin() || ''
@@ -124,17 +140,22 @@ export function LoginPage() {
 
   const onlineNow = browserOnline && !simOffline;
 
-  // Load & cache public hospitals/shelters for offline availability
+  // Load & cache public hospitals/shelters & helplines
   useEffect(() => {
     if (!onlineNow) return;
     api
-      .listPublicFacilities()
+      .listPublicFacilities(sosLat, sosLng)
       .then((list) => {
         setFacilities(list);
         saveCachedFacilities(list);
       })
       .catch(() => undefined);
-  }, [onlineNow]);
+
+    api
+      .listHelplines()
+      .then((list) => setHelplines(list))
+      .catch(() => undefined);
+  }, [onlineNow, sosLat, sosLng]);
 
   const syncPublicQueue = useCallback(async () => {
     const pending = getOfflineQueue().filter(
@@ -169,7 +190,7 @@ export function LoginPage() {
       if (syncedItems.length > 0) {
         setSosNotice(
           `Signal restored! Sent ${syncedItems.length} offline SOS report(s). Tracking: ${syncedItems
-            .map((s) => s.trackingCode)
+            .map((s) => s.trackingCode || s.serverEntityId)
             .join(', ')}`
         );
         if (syncedItems[0]?.trackingCode) {
@@ -227,10 +248,11 @@ export function LoginPage() {
         const lng = Number(pos.coords.longitude.toFixed(4));
         setSosLat(lat);
         setSosLng(lng);
+        setSosArea(`Satellite GPS (${lat}, ${lng})`);
         setLocationSource('GNSS_SATELLITE_GPS');
         saveLastKnownGps(lat, lng, `Satellite GPS (${lat}, ${lng})`);
         setGpsStatus(
-          `🛰️ Satellite GNSS locked (${lat}, ${lng}${pos.coords.accuracy ? `, ±${Math.round(pos.coords.accuracy)}m` : ''})`
+          `Satellite GNSS locked (${lat}, ${lng}${pos.coords.accuracy ? `, ±${Math.round(pos.coords.accuracy)}m` : ''})`
         );
       },
       () => {
@@ -263,12 +285,17 @@ export function LoginPage() {
   const handleDescriptionChange = (val: string) => {
     setSosDescription(val);
     const textLoc = extractLocationFromTextOffline(val);
-    if (textLoc && locationSource !== 'IMAGE_EXIF_GPS' && locationSource !== 'VIDEO_METADATA_GPS' && locationSource !== 'GNSS_SATELLITE_GPS') {
+    if (
+      textLoc &&
+      locationSource !== 'IMAGE_EXIF_GPS' &&
+      locationSource !== 'VIDEO_METADATA_GPS' &&
+      locationSource !== 'GNSS_SATELLITE_GPS'
+    ) {
       setSosLat(textLoc.latitude);
       setSosLng(textLoc.longitude);
       setSosArea(textLoc.address);
       setLocationSource(textLoc.provenance);
-      setGpsStatus(`📍 Auto-extracted from text: ${textLoc.address}`);
+      setGpsStatus(`Auto-extracted from text: ${textLoc.address}`);
     }
   };
 
@@ -282,12 +309,13 @@ export function LoginPage() {
       setSosArea(mediaLoc.address);
       setLocationSource(mediaLoc.provenance);
       setGpsStatus(
-        `${mediaLoc.provenance === 'VIDEO_METADATA_GPS' ? '🎥' : '📷'} Auto-extracted GPS from ${selectedFile.name}: ${mediaLoc.latitude}, ${mediaLoc.longitude}`
+        `${mediaLoc.provenance === 'VIDEO_METADATA_GPS' ? 'Video' : 'Photo'} GPS locked from ${selectedFile.name}: ${mediaLoc.latitude}, ${mediaLoc.longitude}`
       );
     }
   };
 
-  const saveOfflineSos = async (effectiveDesc: string, reportedAt: string) => {
+  const saveOfflineSos = async (effectiveDesc: string, reportedAt: string, catOverride?: string) => {
+    const activeCat = catOverride || sosCategory;
     let offlineAttachments: Array<{ fileName: string; mimeType: string; base64Data: string }> = [];
     if (sosFile) {
       try {
@@ -300,7 +328,7 @@ export function LoginPage() {
           },
         ];
       } catch {
-        // Proceed without attachment if FileReader fails
+        // Proceed without attachment
       }
     }
 
@@ -314,9 +342,9 @@ export function LoginPage() {
     const queued = enqueueOfflineItem(
       'INCIDENT_REPORT',
       {
-        category: sosCategory,
+        category: activeCat,
         description: contactSuffix ? `${effectiveDesc} (${contactSuffix})` : effectiveDesc,
-        severity: sosCategory === 'CIVIC_INFRASTRUCTURE' ? 'MEDIUM' : 'CRITICAL',
+        severity: activeCat === 'CIVIC_INFRASTRUCTURE' ? 'MEDIUM' : 'CRITICAL',
         latitude: sosLat,
         longitude: sosLng,
         address: sosArea,
@@ -330,31 +358,27 @@ export function LoginPage() {
     setSosDescription('');
     setSosFile(null);
     setSosNotice(
-      `No internet connection — SOS saved safely on this device (${queued.clientLocalId}). It is NOT delivered yet and will send automatically when signal returns, or tap "Send via SMS" below.`
+      `Saved safely on this device (${queued.clientLocalId}). It is NOT delivered yet and will send automatically when signal returns, or tap "Send via SMS" below.`
     );
   };
 
-  const handleSendSos = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const dispatchSosPayload = async (cat: string, effectiveDesc: string) => {
     setSosError('');
     setSosNotice('');
     setSosResult(null);
     setSosSending(true);
-
-    const effectiveDesc =
-      sosDescription.trim() || `Emergency ${sosCategory} SOS requested at ${sosArea}`;
     const reportedAt = new Date().toISOString();
 
     if (!isAppOnline()) {
-      await saveOfflineSos(effectiveDesc, reportedAt);
+      await saveOfflineSos(effectiveDesc, reportedAt, cat);
       setSosSending(false);
       return;
     }
 
     try {
       const fd = new FormData();
-      fd.append('category', sosCategory);
-      fd.append('severity', sosCategory === 'CIVIC_INFRASTRUCTURE' ? 'MEDIUM' : 'CRITICAL');
+      fd.append('category', cat);
+      fd.append('severity', cat === 'CIVIC_INFRASTRUCTURE' ? 'MEDIUM' : 'CRITICAL');
       fd.append('description', effectiveDesc);
       fd.append('latitude', String(sosLat));
       fd.append('longitude', String(sosLng));
@@ -370,16 +394,29 @@ export function LoginPage() {
       setTrackCodeInput(res.trackingCode);
       setSosDescription('');
       setSosFile(null);
-      setSosNotice(`SOS delivered to Command Centre! Save your tracking code: ${res.trackingCode}`);
+      const okMsg = `SOS delivered to Command Centre! Save your tracking code: ${res.trackingCode}`;
+      setSosNotice(okMsg);
+      speakText(`Help request received safely. Your tracking code is ${res.trackingCode}.`);
     } catch (err) {
       if (isNetworkFailure(err)) {
-        await saveOfflineSos(effectiveDesc, reportedAt);
+        await saveOfflineSos(effectiveDesc, reportedAt, cat);
       } else {
         setSosError(err instanceof Error ? err.message : 'Unable to send SOS');
       }
     } finally {
       setSosSending(false);
     }
+  };
+
+  const handleSendSos = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const effectiveDesc =
+      sosDescription.trim() || `Emergency ${sosCategory} SOS requested at ${sosArea}`;
+    await dispatchSosPayload(sosCategory, effectiveDesc);
+  };
+
+  const handleCalmOneTapSos = async (cat: string, simpleMessage: string) => {
+    await dispatchSosPayload(cat, `${simpleMessage} at ${sosArea}`);
   };
 
   const handleTrackSos = async (e: React.FormEvent) => {
@@ -424,19 +461,21 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       {/* Top Emergency Header */}
-      <header className="bg-slate-950 text-white border-b border-slate-800">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Shield className="w-7 h-7 text-cyan-400" />
             <div>
-              <span className="font-bold text-base tracking-wide">AURA</span>
+              <span className="font-extrabold text-base tracking-wide">AURA</span>
               <span className="text-xs text-slate-400 ml-2 hidden sm:inline">
-                Emergency SOS &amp; Urban Resilience
+                {t('appSubtitle')}
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <LanguageSwitcher />
+
             <button
               type="button"
               onClick={handleToggleOffline}
@@ -447,33 +486,46 @@ export function LoginPage() {
               }`}
             >
               {onlineNow ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              {onlineNow ? 'Online (Tap to Test Offline)' : 'Offline Mode Active'}
+              {onlineNow ? t('onlineLabel') : t('offlineLabel')}
             </button>
 
-            <div className="flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+            <div className="flex flex-wrap rounded-lg bg-slate-900 p-0.5 border border-slate-800">
               <button
                 type="button"
                 onClick={() => setEntryMode('sos')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
                   entryMode === 'sos' ? 'bg-rose-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                🚨 Emergency SOS
+                {t('emergencySosBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntryMode('calm')}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
+                  entryMode === 'calm'
+                    ? 'bg-teal-600 text-white'
+                    : 'text-teal-300 hover:text-white hover:bg-teal-950/60'
+                }`}
+              >
+                <HeartHandshake className="w-3.5 h-3.5" />
+                {t('calmModeBtn')}
               </button>
               <button
                 type="button"
                 onClick={() => setEntryMode('auth')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
                   entryMode === 'auth' ? 'bg-cyan-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Staff / Account Login
+                {t('staffLoginBtn')}
               </button>
             </div>
+
             <button
               type="button"
               onClick={() => setShowServerConfig((s) => !s)}
-              title="Configure API Server URL for Mobile"
+              title="Configure API Server URL & View Database Status"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
             >
               <Settings className="w-3.5 h-3.5" />
@@ -483,14 +535,14 @@ export function LoginPage() {
         </div>
 
         {showServerConfig && (
-          <div className="max-w-6xl mx-auto px-4 pb-3">
+          <div className="max-w-7xl mx-auto px-4 pb-3">
             <div className="p-3 rounded-xl bg-slate-900 border border-slate-700 flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-semibold text-cyan-300">Mobile API Server URL:</span>
+              <span className="font-semibold text-cyan-300">Mobile / Local API Server URL:</span>
               <input
                 type="url"
                 value={serverUrlInput}
                 onChange={(e) => setServerUrlInput(e.target.value)}
-                placeholder="e.g. http://192.168.1.50:4000 or https://your-server.com"
+                placeholder="e.g. http://192.168.1.50:4000 or leave empty for default"
                 className="flex-1 min-w-[220px] px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white font-mono"
               />
               <button
@@ -502,7 +554,9 @@ export function LoginPage() {
                   setServerTestMsg('Testing...');
                   try {
                     const h = await api.health();
-                    setServerTestMsg(`Connected: ${h.status} (DB: ${h.database}, AI: ${h.aiService})`);
+                    setServerTestMsg(
+                      `Connected: ${h.status} | DB: ${h.database} (${h.storage?.engine || 'Configured'}: ${h.storage?.location || 'active'}) | AI: ${h.aiService}`
+                    );
                   } catch (err) {
                     setServerTestMsg(
                       `Failed: ${err instanceof Error ? err.message : 'Unreachable'}`
@@ -511,7 +565,7 @@ export function LoginPage() {
                 }}
                 className="px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-semibold"
               >
-                Save &amp; Test
+                Save &amp; Test DB
               </button>
               <button
                 type="button"
@@ -530,22 +584,64 @@ export function LoginPage() {
         )}
       </header>
 
-      {entryMode === 'sos' ? (
-        <main className="max-w-6xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {entryMode === 'calm' ? (
+        <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+          <CalmPanicCompanion
+            onOneTapSos={handleCalmOneTapSos}
+            sosSending={sosSending}
+            lastTrackingCode={sosResult?.trackingCode || null}
+            offlineSaved={!onlineNow && sosNotice ? sosNotice : null}
+          />
+          {sosError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-sm font-medium">
+              {sosError}
+            </div>
+          )}
+          <div className="flex flex-wrap justify-between items-center gap-3 p-4 rounded-2xl bg-white border border-slate-200 text-xs">
+            <div className="text-slate-600">
+              Current Safety Location: <b className="text-slate-900">{sosArea}</b> ({sosLat}, {sosLng})
+            </div>
+            <button
+              type="button"
+              onClick={handleDetectGps}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold"
+            >
+              <MapPin className="w-3.5 h-3.5" /> {t('detectGps')}
+            </button>
+          </div>
+        </main>
+      ) : entryMode === 'sos' ? (
+        <main className="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* LEFT: 1-Tap No-Account Emergency SOS */}
           <div className="lg:col-span-7 space-y-4">
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-xs font-bold">
-                    <AlertOctagon className="w-3.5 h-3.5" /> NO SIGN-UP REQUIRED
+                    <AlertOctagon className="w-3.5 h-3.5" /> {t('noSignupBadge')}
                   </span>
                   <h1 className="text-2xl font-extrabold text-slate-950 mt-2">
-                    Need Help Now? Send Emergency SOS
+                    {t('needHelpTitle')}
                   </h1>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    Works even without an account. If your signal drops, your SOS is saved on this device and sent automatically when signal returns.
-                  </p>
+                  <p className="text-sm text-slate-600 mt-0.5">{t('needHelpSubtitle')}</p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => speakText(`${t('needHelpTitle')}. ${t('needHelpSubtitle')}`)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold border border-slate-300"
+                    title="Listen in selected language"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-cyan-700" /> Listen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEntryMode('calm')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-bold border border-teal-300"
+                  >
+                    <HeartHandshake className="w-3.5 h-3.5 text-teal-700" /> Feeling Panic?
+                  </button>
                 </div>
               </div>
 
@@ -573,22 +669,22 @@ export function LoginPage() {
                 {/* 1. Big Emergency Type Buttons */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-                    1. What is the emergency?
+                    {t('stepWhatEmergency')}
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {EMERGENCY_TYPES.map((t) => (
+                    {EMERGENCY_TYPES.map((et) => (
                       <button
-                        key={t.id}
+                        key={et.id}
                         type="button"
-                        onClick={() => setSosCategory(t.id)}
-                        className={`p-3 rounded-xl border-2 text-left transition flex items-center gap-2 font-bold text-sm ${
-                          sosCategory === t.id
-                            ? `${t.color} ring-2 ring-offset-1 ring-slate-900`
+                        onClick={() => setSosCategory(et.id)}
+                        className={`p-3 rounded-xl border-2 text-left transition flex items-center gap-2 font-bold text-xs sm:text-sm ${
+                          sosCategory === et.id
+                            ? `${et.color} ring-2 ring-offset-1 ring-slate-900`
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        <span className="text-xl">{t.emoji}</span>
-                        <span>{t.label}</span>
+                        <span className="text-xl">{et.emoji}</span>
+                        <span>{t(et.labelKey)}</span>
                       </button>
                     ))}
                   </div>
@@ -598,11 +694,11 @@ export function LoginPage() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      2. Tell us quickly (tap or speak)
+                      {t('stepTellUs')}
                     </label>
                     <VoiceDictateButton
                       onTranscript={(txt) =>
-                        setSosDescription((prev) => (prev ? `${prev}. ${txt}` : txt))
+                        handleDescriptionChange(sosDescription ? `${sosDescription}. ${txt}` : txt)
                       }
                     />
                   </div>
@@ -612,7 +708,7 @@ export function LoginPage() {
                         key={chip}
                         type="button"
                         onClick={() =>
-                          setSosDescription((prev) => (prev ? `${prev}; ${chip}` : chip))
+                          handleDescriptionChange(sosDescription ? `${sosDescription}; ${chip}` : chip)
                         }
                         className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300"
                       >
@@ -624,7 +720,7 @@ export function LoginPage() {
                     rows={2}
                     value={sosDescription}
                     onChange={(e) => handleDescriptionChange(e.target.value)}
-                    placeholder="Optional: e.g. 4 people trapped near Metro General Hospital..."
+                    placeholder="Optional: e.g. 4 people trapped near New Delhi / Riverfront Road..."
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
                   />
                 </div>
@@ -633,21 +729,26 @@ export function LoginPage() {
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      3. Your Location
+                      {t('stepLocation')}
                     </label>
                     <button
                       type="button"
                       onClick={handleDetectGps}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-semibold"
                     >
-                      <MapPin className="w-3.5 h-3.5" /> Detect My GPS
+                      <MapPin className="w-3.5 h-3.5" /> {t('detectGps')}
                     </button>
                   </div>
                   <select
-                    value={sosArea}
-                    onChange={(e) => handleAreaChange(e.target.value)}
+                    value={AREA_PRESETS.some((a) => a.label === sosArea) ? sosArea : '__CUSTOM__'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__CUSTOM__') handleAreaChange(e.target.value);
+                    }}
                     className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900"
                   >
+                    {!AREA_PRESETS.some((a) => a.label === sosArea) && (
+                      <option value="__CUSTOM__">{sosArea}</option>
+                    )}
                     {AREA_PRESETS.map((a) => (
                       <option key={a.label} value={a.label}>
                         {a.label}
@@ -657,7 +758,7 @@ export function LoginPage() {
                   <p className="text-xs text-slate-600">{gpsStatus}</p>
                 </div>
 
-                {/* 4. Optional Contact & Photo */}
+                {/* 4. Optional Contact & Photo/Video */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <input
                     type="text"
@@ -693,8 +794,8 @@ export function LoginPage() {
                   {sosSending
                     ? 'Sending Emergency SOS...'
                     : onlineNow
-                      ? '🚨 SEND EMERGENCY SOS NOW'
-                      : '💾 SAVE SOS OFFLINE ON DEVICE'}
+                      ? t('sendSosNow')
+                      : t('saveSosOffline')}
                 </button>
               </form>
 
@@ -708,20 +809,20 @@ export function LoginPage() {
                     href={`sms:112?body=${smsBody}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold border border-amber-300"
                   >
-                    <MessageSquare className="w-3.5 h-3.5" /> Send via SMS Relay
+                    <MessageSquare className="w-3.5 h-3.5" /> {t('smsRelay')}
                   </a>
                   <a
                     href="tel:112"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold"
                   >
-                    <PhoneCall className="w-3.5 h-3.5" /> Call 112
+                    <PhoneCall className="w-3.5 h-3.5" /> {t('call112')}
                   </a>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* RIGHT: Offline Queue + Public SOS Tracker + Cached Safe Shelters */}
+          {/* RIGHT: Offline Queue + Public SOS Tracker + Shelters + Helplines */}
           <div className="lg:col-span-5 space-y-4">
             {pendingPublicSos.length > 0 && (
               <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 space-y-2.5">
@@ -783,7 +884,7 @@ export function LoginPage() {
             {/* Track SOS by Code */}
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
               <h2 className="text-base font-bold text-slate-950 flex items-center gap-2">
-                <Search className="w-4 h-4 text-cyan-600" /> Track Your SOS Status
+                <Search className="w-4 h-4 text-cyan-600" /> {t('trackYourSos')}
               </h2>
               <form onSubmit={handleTrackSos} className="flex gap-2">
                 <input
@@ -797,7 +898,7 @@ export function LoginPage() {
                   type="submit"
                   className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
                 >
-                  Track
+                  {t('trackBtn')}
                 </button>
               </form>
 
@@ -828,11 +929,11 @@ export function LoginPage() {
               )}
             </div>
 
-            {/* Cached Nearby Safe Shelters & Hospitals (Available Offline) */}
+            {/* Cached Nearby Safe Shelters & Hospitals */}
             <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-950 flex items-center gap-2">
-                  <Hospital className="w-4 h-4 text-rose-600" /> Safe Shelters &amp; Hospitals
+                  <Hospital className="w-4 h-4 text-rose-600" /> {t('safeShelters')}
                 </h2>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                   Cached Offline
@@ -845,19 +946,48 @@ export function LoginPage() {
                   {facilities.map((fac) => (
                     <div
                       key={fac.id}
-                      className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+                      className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs"
                     >
                       <div>
                         <div className="font-bold text-slate-900">{fac.name}</div>
                         <div className="text-slate-600">
-                          {fac.facilityType} • Capacity: {fac.capacity} • {fac.status}
+                          {fac.facilityType} • Cap: {fac.capacity} • {fac.status}
+                          {fac.distanceKm !== undefined ? ` • ${fac.distanceKm} km away` : ''}
                         </div>
                       </div>
-                      <span className="font-mono text-[11px] text-slate-500">{fac.nearestNode}</span>
+                      <a
+                        href={`https://www.openstreetmap.org/directions?from=${sosLat},${sosLng}&to=${fac.latitude},${fac.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-semibold shrink-0"
+                      >
+                        <Navigation className="w-3 h-3" /> Route
+                      </a>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Verified Emergency & Mental Health Helplines */}
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-5 space-y-2.5">
+              <h2 className="text-sm font-bold text-slate-950 flex items-center gap-2">
+                <PhoneCall className="w-4 h-4 text-emerald-600" /> {t('helplinesTitle')}
+              </h2>
+              <div className="grid grid-cols-1 gap-1.5">
+                {helplines.map((h) => (
+                  <a
+                    key={h.id}
+                    href={`tel:${h.number}`}
+                    className="flex items-center justify-between p-2 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 text-xs transition"
+                  >
+                    <span className="font-medium text-slate-800">{h.label}</span>
+                    <span className="font-mono font-extrabold text-emerald-700 bg-white px-2 py-0.5 rounded border border-emerald-200">
+                      {h.number}
+                    </span>
+                  </a>
+                ))}
+              </div>
             </div>
           </div>
         </main>

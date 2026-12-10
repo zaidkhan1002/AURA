@@ -1,47 +1,71 @@
 services:
   postgres:
     image: postgis/postgis:16-3.4
+    container_name: aura-postgres
     environment:
       POSTGRES_USER: aura
       POSTGRES_PASSWORD: aura_secure_password
       POSTGRES_DB: aura_db
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - aura_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aura -d aura_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
+    container_name: aura-redis
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
   ai-service:
     build: ./ai-service
+    container_name: aura-ai
     ports:
       - "8001:8001"
     restart: unless-stopped
 
   backend:
     build: ./backend
+    container_name: aura-backend
     environment:
       PORT: 4000
       NODE_ENV: production
       JWT_SECRET: "${JWT_SECRET:-change-this-in-production}"
       AI_SERVICE_URL: "http://ai-service:8001"
-      DATABASE_URL: "file:/app/data/aura.db?connection_limit=1&socket_timeout=30"
+      DATABASE_URL: "postgresql://aura:aura_secure_password@postgres:5432/aura_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      UPLOAD_DIR: "/app/uploads"
     ports:
       - "4000:4000"
     volumes:
       - aura_backend_data:/app/data
       - aura_uploads:/app/uploads
     depends_on:
-      - ai-service
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
     restart: unless-stopped
 
   frontend:
     build: ./frontend
+    container_name: aura-frontend
     ports:
-      - "8080:80"
+      - "8088:80"
     depends_on:
       - backend
     restart: unless-stopped

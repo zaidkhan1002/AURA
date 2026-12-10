@@ -1,5 +1,7 @@
 import { Router } from 'express';
-import { getPrisma } from '../../config/database';
+import { getDatabaseLocationSummary, getPrisma } from '../../config/database';
+import { env } from '../../config/env';
+import { authenticate, requireRoles } from '../../middleware/auth';
 import { aiServiceClient } from '../../services/AIServiceClient';
 import authRoutes from './auth.routes';
 import publicRoutes from './public.routes';
@@ -40,9 +42,51 @@ router.get('/health', async (_req, res) => {
       status: dbHealthy ? 'HEALTHY' : 'DEGRADED',
       database: dbHealthy ? 'UP' : 'DOWN',
       aiService: aiHealth.available ? 'UP' : 'UNAVAILABLE',
+      storage: getDatabaseLocationSummary(),
       timestamp: new Date().toISOString(),
     },
   });
+});
+
+router.get('/system/storage', authenticate, requireRoles('OPERATOR', 'DISPATCHER', 'ADMIN'), async (_req, res, next) => {
+  try {
+    const prisma = getPrisma();
+    const [users, incidents, reports, attachments, roads, facilities, resources, assignments, auditLogs] =
+      await Promise.all([
+        prisma.user.count(),
+        prisma.incident.count(),
+        prisma.incidentReport.count(),
+        prisma.incidentAttachment.count(),
+        prisma.roadSegment.count(),
+        prisma.facility.count(),
+        prisma.resource.count(),
+        prisma.assignment.count(),
+        prisma.auditLog.count(),
+      ]);
+
+    res.json({
+      success: true,
+      data: {
+        ...getDatabaseLocationSummary(),
+        uploadDir: env.uploadDir,
+        aiServiceUrl: env.aiServiceUrl,
+        redisConfigured: Boolean(process.env.REDIS_URL),
+        counts: {
+          users,
+          incidents,
+          reports,
+          attachments,
+          roads,
+          facilities,
+          resources,
+          assignments,
+          auditLogs,
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get('/docs', (_req, res) => {

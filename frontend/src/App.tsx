@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, getHomePathForRole, useAuth } from './auth/AuthContext';
+import { I18nProvider } from './i18n/I18nContext';
 import { useRealtime } from './api/useRealtime';
 import { Navbar } from './components/Navbar';
 import { LoadingState } from './components/ui';
@@ -99,10 +100,12 @@ function AppShell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppShell />
-      </AuthProvider>
-    </BrowserRouter>
+    <I18nProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <AppShell />
+        </AuthProvider>
+      </BrowserRouter>
+    </I18nProvider>
   );
 }

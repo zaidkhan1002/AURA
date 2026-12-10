@@ -10,9 +10,13 @@ import { assignmentService } from './AssignmentService';
 
 const ALLOWED_OFFLINE_MIMES = new Set([
   'image/jpeg',
+  'image/jpg',
   'image/png',
   'image/webp',
   'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
   'application/pdf',
   'text/plain',
 ]);
@@ -40,7 +44,7 @@ function materializeOfflineAttachments(items?: OfflineAttachmentPayload[]) {
     if (!ALLOWED_OFFLINE_MIMES.has(att.mimeType)) continue;
     const rawBase64 = att.base64Data.includes(',') ? att.base64Data.split(',')[1] : att.base64Data;
     const buffer = Buffer.from(rawBase64, 'base64');
-    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) continue;
+    if (buffer.length === 0 || buffer.length > 15 * 1024 * 1024) continue;
 
     const ext = path.extname(att.fileName).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 10);
     const filePath = path.join(env.uploadDir, `${Date.now()}-${crypto.randomUUID()}${ext}`);
@@ -102,11 +106,20 @@ export class SynchronizationService {
             conflictDetails: 'Idempotency key reused with modified payload',
           });
         } else {
+          let trackingCode: string | undefined;
+          if (existingSync.entityType === 'INCIDENT_REPORT' && existingSync.serverEntityId) {
+            const inc = await prisma.incident.findUnique({
+              where: { id: existingSync.serverEntityId },
+              select: { trackingCode: true },
+            });
+            trackingCode = inc?.trackingCode;
+          }
           results.push({
             clientLocalId: item.clientLocalId,
             idempotencyKey: item.idempotencyKey,
             status: 'SYNCED',
             serverEntityId: existingSync.serverEntityId ?? undefined,
+            trackingCode,
           });
         }
         continue;

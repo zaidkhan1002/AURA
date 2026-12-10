@@ -2,9 +2,12 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Shield, Radio, LogOut, Activity, MapPin, Truck } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
+import { useI18n } from '../i18n/I18nContext';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 export function Navbar({ wsConnected }: { wsConnected: boolean }) {
   const { user, logout } = useAuth();
+  const { t } = useI18n();
   const location = useLocation();
 
   if (!user) return null;
@@ -39,19 +42,21 @@ export function Navbar({ wsConnected }: { wsConnected: boolean }) {
             <div>
               <span className="font-bold tracking-wider text-white text-sm">AURA</span>
               <span className="hidden sm:inline text-xs text-slate-400 ml-2">
-                Urban Resilience & Response
+                {t('appSubtitle')}
               </span>
             </div>
           </div>
 
           <nav className="flex items-center gap-1.5 ml-2">
-            {canCitizen && navLink('/citizen', 'Citizen App', <MapPin className="w-3.5 h-3.5" />)}
+            {canCitizen && navLink('/citizen', t('citizenPortalTitle').split(' ')[0] + ' Portal', <MapPin className="w-3.5 h-3.5" />)}
             {canCommand && navLink('/command', 'Command Centre', <Activity className="w-3.5 h-3.5" />)}
             {canField && navLink('/field', 'Field Response', <Truck className="w-3.5 h-3.5" />)}
           </nav>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <LanguageSwitcher compact />
+
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border ${
               wsConnected
@@ -73,7 +78,7 @@ export function Navbar({ wsConnected }: { wsConnected: boolean }) {
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sign Out
+            {t('signOut')}
           </button>
         </div>
       </div>

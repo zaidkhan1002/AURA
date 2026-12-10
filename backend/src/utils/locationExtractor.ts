@@ -72,6 +72,14 @@ const KNOWN_LANDMARKS: Array<{
     latitude: 37.785,
     longitude: -122.412,
   },
+  { keywords: ['new delhi', 'delhi', 'connaught', 'ito'], label: 'New Delhi Central', latitude: 28.6139, longitude: 77.209 },
+  { keywords: ['mumbai', 'bandra', 'dadar', 'andheri', 'colaba'], label: 'Mumbai Metro', latitude: 19.076, longitude: 72.8777 },
+  { keywords: ['bengaluru', 'bangalore', 'koramangala', 'indiranagar', 'whitefield'], label: 'Bengaluru Metro', latitude: 12.9716, longitude: 77.5946 },
+  { keywords: ['chennai', 'adyar', 't nagar', 'marina', 'velachery'], label: 'Chennai Metro', latitude: 13.0827, longitude: 80.2707 },
+  { keywords: ['kolkata', 'howrah', 'salt lake', 'park street'], label: 'Kolkata Metro', latitude: 22.5726, longitude: 88.3639 },
+  { keywords: ['hyderabad', 'secunderabad', 'gachibowli', 'banjara hills'], label: 'Hyderabad Metro', latitude: 17.385, longitude: 78.4867 },
+  { keywords: ['pune', 'shivajinagar', 'hinjewadi', 'kothrud'], label: 'Pune Metro', latitude: 18.5204, longitude: 73.8567 },
+  { keywords: ['jaipur', 'ahmedabad', 'lucknow', 'patna', 'guwahati'], label: 'Regional Civic Hub (India)', latitude: 26.9124, longitude: 75.7873 },
 ];
 
 export function extractLocationFromText(text: string): ExtractedLocation | null {

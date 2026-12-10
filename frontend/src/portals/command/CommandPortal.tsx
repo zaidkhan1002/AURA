@@ -10,6 +10,11 @@ import {
   FlaskConical,
   FileText,
   RefreshCw,
+  Bell,
+  Database,
+  UserPlus,
+  Download,
+  Search,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import type {
@@ -26,9 +31,12 @@ import type {
   RiskAssessmentRecord,
   RoadSegmentRecord,
   SimulationScenarioRecord,
+  StorageDiagnostics,
+  UserRole,
 } from '../../types/aura';
 import { CityTopologyMap } from '../../components/CityTopologyMap';
 import { EventGraphViewer } from '../../components/EventGraphViewer';
+import { AttachmentViewer } from '../../components/AttachmentViewer';
 import { EmptyState, ErrorBanner, LoadingState, SeverityBadge, StatusBadge } from '../../components/ui';
 
 type CommandTab = 'triage' | 'graph' | 'routing' | 'allocation' | 'simulation' | 'assistant' | 'users' | 'audit';
@@ -77,9 +85,22 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
   const [assistantResp, setAssistantResp] = useState<Awaited<ReturnType<typeof api.queryAssistant>> | null>(null);
   const [matrixData, setMatrixData] = useState<Awaited<ReturnType<typeof api.getFloydWarshallMatrix>> | null>(null);
 
+  // Filters, Notifications, Notes & Admin Controls
+  const [incSearch, setIncSearch] = useState('');
+  const [incCatFilter, setIncCatFilter] = useState('ALL');
+  const [incStatusFilter, setIncStatusFilter] = useState('ALL');
+  const [showAlertsPanel, setShowAlertsPanel] = useState(false);
+  const [operatorNote, setOperatorNote] = useState('');
+  const [storageInfo, setStorageInfo] = useState<StorageDiagnostics | null>(null);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('AuraPass123!');
+  const [newUserRole, setNewUserRole] = useState<UserRole>('FIELD_RESPONDER');
+  const [newUserUnitCode, setNewUserUnitCode] = useState('');
+
   const loadAll = useCallback(async () => {
     try {
-      const [inc, graph, rsk, rd, fac, res, asg, sim, notifs, aud, routes, usrs] = await Promise.all([
+      const [inc, graph, rsk, rd, fac, res, asg, sim, notifs, aud, routes, usrs, stor] = await Promise.all([
         api.listIncidents(),
         api.getGraph(),
         api.listRisks(),
@@ -92,6 +113,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
         api.listAudit(),
         api.listRoutes(),
         api.listUsers().catch(() => []),
+        api.getStorageInfo().catch(() => null),
       ]);
 
       setIncidents(inc);
@@ -107,6 +129,7 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
       setAuditLogs(aud);
       setRecentRoutes(routes);
       setUsersList(usrs);
+      setStorageInfo(stor);
 
       const targetId = selectedIncident?.id || inc[0]?.id;
       if (targetId) {
@@ -341,11 +364,67 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
           <div className="text-[11px] text-slate-400">Assignments</div>
           <div className="text-xl font-bold text-cyan-400">{assignments.length}</div>
         </div>
-        <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
-          <div className="text-[11px] text-slate-400">Unread Alerts</div>
+        <button
+          onClick={() => setShowAlertsPanel((s) => !s)}
+          className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-indigo-500/50 text-left transition"
+        >
+          <div className="text-[11px] text-slate-400 flex items-center justify-between">
+            <span>Unread Alerts</span>
+            <Bell className="w-3.5 h-3.5 text-indigo-400" />
+          </div>
           <div className="text-xl font-bold text-indigo-400">{unreadNotifs}</div>
-        </div>
+        </button>
       </div>
+
+      {showAlertsPanel && (
+        <div className="rounded-xl border border-indigo-500/40 bg-slate-900/80 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Bell className="w-4 h-4 text-indigo-400" /> Live Command &amp; System Alerts ({notifications.length})
+            </h3>
+            <button
+              onClick={() => setShowAlertsPanel(false)}
+              className="text-xs text-slate-400 hover:text-white"
+            >
+              Close
+            </button>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="text-xs text-slate-500">No notifications recorded.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-48 overflow-y-auto text-xs">
+              {notifications.slice(0, 15).map((n) => (
+                <div
+                  key={n.id}
+                  className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-200">{n.title}</div>
+                    <div className="text-slate-400">{n.message}</div>
+                  </div>
+                  {n.status === 'UNREAD' ? (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.markNotificationRead(n.id);
+                          await loadAll();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Failed to mark alert read');
+                        }
+                      }}
+                      className="px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] shrink-0"
+                    >
+                      Mark Read
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-500 shrink-0">READ</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
       {notice && (
@@ -394,36 +473,85 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
                 <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
                   <Activity className="w-4 h-4 text-cyan-400" /> Incoming Incident Queue
                 </h2>
-                {incidents.length === 0 ? (
-                  <EmptyState title="No incidents reported" subtitle="Citizen or field reports will appear here automatically." />
-                ) : (
-                  <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-                    {incidents.map((inc) => (
-                      <button
-                        key={inc.id}
-                        onClick={() => selectIncident(inc.id)}
-                        className={`w-full text-left p-3 rounded-xl border transition ${
-                          selectedIncident?.id === inc.id
-                            ? 'bg-cyan-950/30 border-cyan-500/50'
-                            : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-bold text-cyan-300">{inc.trackingCode}</span>
-                          <div className="flex items-center gap-1.5">
-                            <SeverityBadge severity={inc.severity} />
-                            <StatusBadge status={inc.status} />
-                          </div>
-                        </div>
-                        <div className="text-sm font-semibold text-white mt-1">{inc.title}</div>
-                        <div className="text-xs text-slate-400 line-clamp-2 mt-0.5">{inc.description}</div>
-                        <div className="text-[11px] text-slate-500 mt-1">
-                          {inc.category} • {inc.latitude.toFixed(4)}, {inc.longitude.toFixed(4)}
-                        </div>
-                      </button>
-                    ))}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  <div className="relative sm:col-span-1">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      value={incSearch}
+                      onChange={(e) => setIncSearch(e.target.value)}
+                      placeholder="Search code / text"
+                      className="w-full pl-8 pr-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                    />
                   </div>
-                )}
+                  <select
+                    value={incCatFilter}
+                    onChange={(e) => setIncCatFilter(e.target.value)}
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200"
+                  >
+                    <option value="ALL">All Categories</option>
+                    {['FLOOD', 'FIRE', 'ACCIDENT', 'MEDICAL', 'ROAD_COLLAPSE', 'POWER_OUTAGE', 'LANDSLIDE', 'CIVIC_INFRASTRUCTURE', 'OTHER'].map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={incStatusFilter}
+                    onChange={(e) => setIncStatusFilter(e.target.value)}
+                    className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    {['SUBMITTED', 'UNDER_VERIFICATION', 'VERIFIED', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'REJECTED', 'REOPENED'].map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {(() => {
+                  const filteredIncidents = incidents.filter((inc) => {
+                    if (incCatFilter !== 'ALL' && inc.category !== incCatFilter) return false;
+                    if (incStatusFilter !== 'ALL' && inc.status !== incStatusFilter) return false;
+                    if (incSearch.trim()) {
+                      const q = incSearch.trim().toLowerCase();
+                      return (
+                        inc.trackingCode.toLowerCase().includes(q) ||
+                        inc.title.toLowerCase().includes(q) ||
+                        inc.description.toLowerCase().includes(q)
+                      );
+                    }
+                    return true;
+                  });
+                  return filteredIncidents.length === 0 ? (
+                    <EmptyState title="No matching incidents" subtitle="Try clearing filters or wait for incoming Citizen/Field reports." />
+                  ) : (
+                    <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
+                      {filteredIncidents.map((inc) => (
+                        <button
+                          key={inc.id}
+                          onClick={() => selectIncident(inc.id)}
+                          className={`w-full text-left p-3 rounded-xl border transition ${
+                            selectedIncident?.id === inc.id
+                              ? 'bg-cyan-950/30 border-cyan-500/50'
+                              : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold text-cyan-300">{inc.trackingCode}</span>
+                            <div className="flex items-center gap-1.5">
+                              <SeverityBadge severity={inc.severity} />
+                              <StatusBadge status={inc.status} />
+                            </div>
+                          </div>
+                          <div className="text-sm font-semibold text-white mt-1">{inc.title}</div>
+                          <div className="text-xs text-slate-400 line-clamp-2 mt-0.5">{inc.description}</div>
+                          <div className="text-[11px] text-slate-500 mt-1">
+                            {inc.category} • {inc.latitude.toFixed(4)}, {inc.longitude.toFixed(4)}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="lg:col-span-7 space-y-4">
@@ -493,6 +621,9 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
                         </div>
                       </div>
 
+                      {/* Attachments & Operator Note */}
+                      <AttachmentViewer attachments={selectedIncident.attachments} />
+
                       {/* State Machine Controls */}
                       <div className="pt-2 border-t border-slate-800 space-y-2">
                         <input
@@ -538,6 +669,33 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
                             className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-600/20 text-orange-300 border border-orange-500/40"
                           >
                             Reopen
+                          </button>
+                        </div>
+
+                        <div className="flex gap-2 pt-2">
+                          <input
+                            type="text"
+                            value={operatorNote}
+                            onChange={(e) => setOperatorNote(e.target.value)}
+                            placeholder="Add operator situation update / public feedback note..."
+                            className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!operatorNote.trim()) return;
+                              try {
+                                const updated = await api.addIncidentNote(selectedIncident.id, operatorNote.trim());
+                                setSelectedIncident(updated);
+                                setOperatorNote('');
+                                setNotice('Operator note added to incident history.');
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Failed to add note');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold border border-slate-700"
+                          >
+                            Post Note
                           </button>
                         </div>
                       </div>
@@ -729,8 +887,12 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
                     <button
                       type="button"
                       onClick={async () => {
-                        const m = await api.getFloydWarshallMatrix();
-                        setMatrixData(m);
+                        try {
+                          const m = await api.getFloydWarshallMatrix();
+                          setMatrixData(m);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Failed to compute distance matrix');
+                        }
                       }}
                       className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
                     >
@@ -851,9 +1013,13 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
                             <button
                               key={tf}
                               onClick={async () => {
-                                await api.applyTrafficLoad([{ roadId: r.id, trafficFactor: tf }]);
-                                setNotice(`Road ${r.code} traffic load set to ${tf}x (routes updated).`);
-                                await loadAll();
+                                try {
+                                  await api.applyTrafficLoad([{ roadId: r.id, trafficFactor: tf }]);
+                                  setNotice(`Road ${r.code} traffic load set to ${tf}x (routes updated).`);
+                                  await loadAll();
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : 'Failed to apply traffic load');
+                                }
                               }}
                               className={`px-1.5 py-0.5 rounded border text-[10px] ${
                                 r.trafficFactor === tf
@@ -1044,9 +1210,13 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
                             {s.status !== 'RESET' && (
                               <button
                                 onClick={async () => {
-                                  await api.resetSimulation(s.id);
-                                  setNotice(`Simulation scenario "${s.name}" reset.`);
-                                  await loadAll();
+                                  try {
+                                    await api.resetSimulation(s.id);
+                                    setNotice(`Simulation scenario "${s.name}" reset.`);
+                                    await loadAll();
+                                  } catch (err) {
+                                    setError(err instanceof Error ? err.message : 'Failed to reset simulation');
+                                  }
                                 }}
                                 className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
                               >
@@ -1185,47 +1355,239 @@ export function CommandPortal({ realtimeTick }: { realtimeTick: number }) {
             </div>
           )}
 
-          {/* TAB 7: USERS & ROLES DIRECTORY */}
+          {/* TAB 7: USERS, ADMIN & DATABASE STORAGE */}
           {tab === 'users' && (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 overflow-x-auto">
-              <h2 className="text-sm font-semibold text-white mb-3">
-                System Users &amp; Role Directory ({usersList.length})
-              </h2>
-              <table className="w-full text-left text-xs">
-                <thead className="text-slate-400 border-b border-slate-800">
-                  <tr>
-                    <th className="py-2 pr-3">Name</th>
-                    <th className="py-2 pr-3">Email</th>
-                    <th className="py-2 pr-3">Role</th>
-                    <th className="py-2 pr-3">Unit Code</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {usersList.map((u) => (
-                    <tr key={u.id} className="text-slate-300">
-                      <td className="py-2 pr-3 font-medium text-white">{u.name}</td>
-                      <td className="py-2 pr-3 font-mono">{u.email}</td>
-                      <td className="py-2 pr-3">
-                        <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono text-[11px]">
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-3 font-mono text-slate-400">{u.unitCode || '—'}</td>
-                      <td className="py-2">
-                        <StatusBadge status={u.status} />
-                      </td>
+            <div className="space-y-5">
+              {/* Database & Docker Storage Diagnostics */}
+              {storageInfo && (
+                <div className="rounded-xl border border-cyan-500/30 bg-slate-900/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-cyan-300 flex items-center gap-2">
+                      <Database className="w-4 h-4" /> Data Storage &amp; Docker Connection Status
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-200 border border-cyan-500/30">
+                      {storageInfo.engine}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-slate-400">Active Database Location:</div>
+                      <div className="font-mono text-emerald-300 break-all">{storageInfo.location}</div>
+                      <div className="text-slate-400 mt-1">Uploaded Evidence Directory:</div>
+                      <div className="font-mono text-slate-300 break-all">{storageInfo.uploadDir}</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 grid grid-cols-3 gap-2 text-center">
+                      <div>
+                        <div className="text-slate-500 text-[10px]">Incidents</div>
+                        <div className="text-sm font-bold text-white">{storageInfo.counts.incidents}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 text-[10px]">Users</div>
+                        <div className="text-sm font-bold text-white">{storageInfo.counts.users}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 text-[10px]">Attachments</div>
+                        <div className="text-sm font-bold text-white">{storageInfo.counts.attachments}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 text-[10px]">Roads</div>
+                        <div className="text-sm font-bold text-white">{storageInfo.counts.roads}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 text-[10px]">Resources</div>
+                        <div className="text-sm font-bold text-white">{storageInfo.counts.resources}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500 text-[10px]">Audit Logs</div>
+                        <div className="text-sm font-bold text-white">{storageInfo.counts.auditLogs}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    {storageInfo.isDockerPostgres
+                      ? 'Connected to Docker / External PostgreSQL & PostGIS.'
+                      : 'Currently saving locally to SQLite (backend/prisma/dev.db). To run with Docker PostgreSQL & Redis, start Docker Desktop and run: docker compose up -d --build'}
+                  </p>
+                </div>
+              )}
+
+              {/* Admin Create User Account */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError('');
+                  try {
+                    const created = await api.createUser({
+                      name: newUserName,
+                      email: newUserEmail,
+                      password: newUserPassword,
+                      role: newUserRole,
+                      unitCode: newUserUnitCode || undefined,
+                    });
+                    setNotice(`Created ${created.role} account for ${created.email}`);
+                    setNewUserName('');
+                    setNewUserEmail('');
+                    setNewUserUnitCode('');
+                    await loadAll();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Failed to create user (Admin role required)');
+                  }
+                }}
+                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"
+              >
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-emerald-400" /> Provision User / Responder Account (Admin)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+                  <input
+                    type="text"
+                    required
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                    placeholder="Full Name"
+                    className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white"
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    placeholder="Email (e.g. medic5@aura.local)"
+                    className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    placeholder="Password"
+                    className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white"
+                  />
+                  <select
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value as UserRole)}
+                    className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white"
+                  >
+                    <option value="FIELD_RESPONDER">FIELD_RESPONDER</option>
+                    <option value="OPERATOR">OPERATOR</option>
+                    <option value="DISPATCHER">DISPATCHER</option>
+                    <option value="CITIZEN">CITIZEN</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newUserUnitCode}
+                      onChange={(e) => setNewUserUnitCode(e.target.value)}
+                      placeholder="Unit Code"
+                      className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shrink-0"
+                    >
+                      Create
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 overflow-x-auto">
+                <h2 className="text-sm font-semibold text-white mb-3">
+                  System Users &amp; Role Directory ({usersList.length})
+                </h2>
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th className="py-2 pr-3">Name</th>
+                      <th className="py-2 pr-3">Email</th>
+                      <th className="py-2 pr-3">Role</th>
+                      <th className="py-2 pr-3">Unit Code</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2">Admin Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {usersList.map((u) => (
+                      <tr key={u.id} className="text-slate-300">
+                        <td className="py-2 pr-3 font-medium text-white">{u.name}</td>
+                        <td className="py-2 pr-3 font-mono">{u.email}</td>
+                        <td className="py-2 pr-3">
+                          <select
+                            aria-label={`Role for ${u.email}`}
+                            value={u.role}
+                            onChange={async (e) => {
+                              try {
+                                await api.updateUser(u.id, { role: e.target.value as UserRole });
+                                setNotice(`Updated ${u.email} role to ${e.target.value}.`);
+                                await loadAll();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Role update requires ADMIN');
+                              }
+                            }}
+                            className="px-2 py-0.5 rounded bg-slate-950 text-cyan-300 border border-slate-700 font-mono text-[11px]"
+                          >
+                            {['CITIZEN', 'OPERATOR', 'DISPATCHER', 'FIELD_RESPONDER', 'ADMIN'].map((r) => (
+                              <option key={r} value={r}>{r}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-slate-400">{u.unitCode || '—'}</td>
+                        <td className="py-2 pr-3">
+                          <StatusBadge status={u.status} />
+                        </td>
+                        <td className="py-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextStatus = u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                              try {
+                                await api.updateUser(u.id, { status: nextStatus });
+                                setNotice(`User ${u.email} set to ${nextStatus}.`);
+                                await loadAll();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Status update requires ADMIN');
+                              }
+                            }}
+                            className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                              u.status === 'ACTIVE'
+                                ? 'bg-rose-950/40 text-rose-300 border-rose-500/40 hover:bg-rose-900/50'
+                                : 'bg-emerald-950/40 text-emerald-300 border-emerald-500/40 hover:bg-emerald-900/50'
+                            }`}
+                          >
+                            {u.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           {/* TAB 8: AUDIT TRAIL */}
           {tab === 'audit' && (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 overflow-x-auto">
-              <h2 className="text-sm font-semibold text-white mb-3">System Audit Trail ({auditLogs.length})</h2>
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 overflow-x-auto space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">System Audit Trail ({auditLogs.length})</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(auditLogs, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `aura-audit-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold border border-slate-700"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export Audit JSON
+                </button>
+              </div>
               <table className="w-full text-left text-xs">
                 <thead className="text-slate-400 border-b border-slate-800">
                   <tr>

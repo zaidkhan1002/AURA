@@ -42,6 +42,13 @@ const LANDMARKS = [
   { keywords: ['south harbor', 'harbor'], label: 'South Harbor (N7)', lat: 37.767, lng: -122.414 },
   { keywords: ['west depot', 'depot'], label: 'West Emergency Operations Depot (DEPOT_01)', lat: 37.77, lng: -122.43 },
   { keywords: ['north ridge', 'ridge bypass'], label: 'North Ridge Bypass (N5)', lat: 37.785, lng: -122.412 },
+  { keywords: ['new delhi', 'delhi', 'connaught', 'ito'], label: 'New Delhi Central', lat: 28.6139, lng: 77.209 },
+  { keywords: ['mumbai', 'bandra', 'dadar', 'andheri', 'colaba'], label: 'Mumbai Metro', lat: 19.076, lng: 72.8777 },
+  { keywords: ['bengaluru', 'bangalore', 'koramangala', 'indiranagar', 'whitefield'], label: 'Bengaluru Metro', lat: 12.9716, lng: 77.5946 },
+  { keywords: ['chennai', 'adyar', 't nagar', 'marina', 'velachery'], label: 'Chennai Metro', lat: 13.0827, lng: 80.2707 },
+  { keywords: ['kolkata', 'howrah', 'salt lake', 'park street'], label: 'Kolkata Metro', lat: 22.5726, lng: 88.3639 },
+  { keywords: ['hyderabad', 'secunderabad', 'gachibowli', 'banjara hills'], label: 'Hyderabad Metro', lat: 17.385, lng: 78.4867 },
+  { keywords: ['pune', 'shivajinagar', 'hinjewadi', 'kothrud'], label: 'Pune Metro', lat: 18.5204, lng: 73.8567 },
 ];
 
 export function extractLocationFromTextOffline(text: string): ClientExtractedLocation | null {
