@@ -4,7 +4,12 @@ import path from 'path';
 let prismaInstance: PrismaClient | null = null;
 
 export function getRawDatabaseUrl(): string {
-  return process.env.DATABASE_URL || 'file:./dev.db';
+  return (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    'file:./dev.db'
+  );
 }
 
 export function isSqliteDatabase(): boolean {

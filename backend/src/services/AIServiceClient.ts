@@ -56,9 +56,19 @@ export class AIServiceClient {
     this.customBaseUrl = baseUrl;
   }
 
-  private get baseUrl(): string {
+  private getBaseUrl(): string {
     const raw = this.customBaseUrl || process.env.AI_SERVICE_URL || env.aiServiceUrl;
-    return raw.startsWith('http://') || raw.startsWith('https://') ? raw : `http://${raw}`;
+    const withProtocol =
+      raw.startsWith('http://') || raw.startsWith('https://') ? raw : `http://${raw}`;
+    return withProtocol.endsWith('/') ? withProtocol : `${withProtocol}/`;
+  }
+
+  private buildEndpointUrl(relativePath: string): string {
+    return new URL(relativePath.replace(/^\//, ''), this.getBaseUrl()).toString();
+  }
+
+  private get requestTimeoutMs(): number {
+    return process.env.NODE_ENV === 'test' ? 1500 : 3500;
   }
 
   setBaseUrl(url?: string) {
@@ -86,8 +96,10 @@ export class AIServiceClient {
   async checkHealth(): Promise<{ available: boolean; status?: string }> {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch(`${this.baseUrl}/ai/v1/health`, { signal: controller.signal });
+      const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+      const res = await fetch(this.buildEndpointUrl('ai/v1/health'), {
+        signal: controller.signal,
+      });
       clearTimeout(timer);
       if (!res.ok) return { available: false };
       return { available: true, status: 'UP' };
@@ -100,8 +112,8 @@ export class AIServiceClient {
     if (this.isCircuitOpen()) return null;
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch(`${this.baseUrl}/ai/v1/analyze`, {
+      const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+      const res = await fetch(this.buildEndpointUrl('ai/v1/analyze'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -134,8 +146,8 @@ export class AIServiceClient {
     if (this.isCircuitOpen()) return null;
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch(`${this.baseUrl}/ai/v1/duplicates`, {
+      const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+      const res = await fetch(this.buildEndpointUrl('ai/v1/duplicates'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

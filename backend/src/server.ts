@@ -5,9 +5,10 @@ import { logger } from './config/logger';
 import { createApp } from './app';
 import { wsHub } from './events/wsHub';
 
+const app = createApp();
+
 async function bootstrap() {
   await initDatabase();
-  const app = createApp();
   const server = http.createServer(app);
   wsHub.attach(server);
 
@@ -27,9 +28,14 @@ async function bootstrap() {
   process.on('SIGTERM', shutdown);
 }
 
-bootstrap().catch((err) => {
-  logger.error('Failed to start AURA backend', {
-    error: err instanceof Error ? err.message : String(err),
+// In Vercel serverless runtime, export Express app without calling server.listen()
+if (!process.env.VERCEL) {
+  bootstrap().catch((err) => {
+    logger.error('Failed to start AURA backend', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    process.exit(1);
   });
-  process.exit(1);
-});
+}
+
+export default app;

@@ -5,8 +5,12 @@ import crypto from 'crypto';
 import { env } from './env';
 import { AppError } from '../middleware/errorHandler';
 
-if (!fs.existsSync(env.uploadDir)) {
-  fs.mkdirSync(env.uploadDir, { recursive: true });
+try {
+  if (!fs.existsSync(env.uploadDir)) {
+    fs.mkdirSync(env.uploadDir, { recursive: true });
+  }
+} catch {
+  // Defer directory creation errors in restricted build environments
 }
 
 const ALLOWED_MIME_TYPES = new Set([

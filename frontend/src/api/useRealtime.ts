@@ -24,22 +24,35 @@ export function useRealtime(onEvent: (msg: RealtimeMessage) => void, enabled: bo
     const wsUrl = apiOrigin
       ? `${apiOrigin.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(token)}`
       : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
-    const ws = new WebSocket(wsUrl);
 
-    ws.onopen = () => setConnected(true);
-    ws.onclose = () => setConnected(false);
-    ws.onerror = () => setConnected(false);
-    ws.onmessage = (event) => {
-      try {
-        const parsed = JSON.parse(event.data) as RealtimeMessage;
-        onEvent(parsed);
-      } catch {
-        // Ignore malformed frame
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(wsUrl);
+      ws.onopen = () => setConnected(true);
+      ws.onclose = () => setConnected(false);
+      ws.onerror = () => setConnected(false);
+      ws.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(event.data) as RealtimeMessage;
+          onEvent(parsed);
+        } catch {
+          // Ignore malformed frame
+        }
+      };
+    } catch {
+      setConnected(false);
+    }
+
+    // Fallback polling when WebSockets are unavailable (e.g. serverless deployment on Vercel)
+    const pollTimer = window.setInterval(() => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        onEvent({ type: 'POLL_REFRESH', timestamp: new Date().toISOString() });
       }
-    };
+    }, 12_000);
 
     return () => {
-      ws.close();
+      window.clearInterval(pollTimer);
+      if (ws) ws.close();
     };
   }, [enabled, onEvent]);
 
